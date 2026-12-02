@@ -95,12 +95,6 @@ foreach(name test_localization_episode test_realtime_output test_joint_geometry 
   endif()
 endforeach()
 
-if(N3MAPPING_BUILD_RESEARCH_TOOLS)
-  n3mapping_add_core_test(test_kitti360_reader SOURCES ${N3MAPPING_ROOT}/test/tools/test_kitti360_reader.cpp LIBRARIES ${PCL_LIBRARIES})
-  n3mapping_add_core_test(test_kitti360_eval SOURCES ${N3MAPPING_ROOT}/test/tools/test_kitti360_eval.cpp LIBRARIES n3mapping_core)
-  n3mapping_add_core_test(test_m2dgr_eval SOURCES ${N3MAPPING_ROOT}/test/tools/test_m2dgr_eval.cpp LIBRARIES n3mapping_core)
-endif()
-
 n3mapping_add_core_test(test_n3mapping_filter_nav_pbstream
   SOURCES ${N3MAPPING_ROOT}/test/tools/test_n3mapping_filter_nav_pbstream.cpp
   LIBRARIES n3mapping_core)
