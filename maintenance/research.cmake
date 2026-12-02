@@ -18,8 +18,11 @@ foreach(tool IN ITEMS planar_geometry_eval registration_cross_eval synthetic_rel
   add_executable(n3mapping_${tool} ${research_tools}/evaluation/n3mapping_${tool}.cpp)
   target_link_libraries(n3mapping_${tool} n3mapping_core)
 endforeach()
-target_include_directories(n3mapping_planar_geometry_eval PRIVATE ${JSONCPP_INCLUDE_DIRS})
-target_link_libraries(n3mapping_planar_geometry_eval ${JSONCPP_LIBRARIES} TBB::tbb)
+foreach(tool IN ITEMS planar_geometry_eval registration_cross_eval)
+  target_include_directories(n3mapping_${tool} PRIVATE ${JSONCPP_INCLUDE_DIRS})
+  target_link_libraries(n3mapping_${tool} ${JSONCPP_LIBRARIES})
+endforeach()
+target_link_libraries(n3mapping_planar_geometry_eval TBB::tbb)
 target_link_libraries(n3mapping_m2dgr_eval OpenSSL::Crypto)
 add_executable(n3mapping_kitti360_reader ${research_tools}/evaluation/n3mapping_kitti360_reader.cpp)
 set(research_targets n3mapping_planar_geometry_eval n3mapping_registration_cross_eval

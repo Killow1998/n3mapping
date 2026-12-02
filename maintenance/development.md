@@ -623,7 +623,7 @@ in place of `ros2 run`, and `.launch` in place of `.launch.py` for `roslaunch`.
 RViz visualization:
 
 ```bash
-# First set the map and tool options in config/launch_humble.yaml.
+# Set the map and RViz options in the installed config/launch_humble_research.yaml.
 # Noetic uses config/launch_noetic_research.yaml; neither launch accepts arguments.
 ros2 launch n3mapping synthetic_relocalization_visualization.launch.py
 ```
