@@ -1,0 +1,79 @@
+{
+  "baseline_main": "5413bf56551a92cd3967318a80cd7a759bb6cc9d",
+  "baseline_dev": "0c043af9ad85c544bef6ce34bf5fcf8ae9953e02",
+  "release_revision": "dd46bffeaa7a809a6557c0df3b24302d3ef44342",
+  "research_revision": "f78ea1112815dfa8d08553f9faa4b6cddbd67b25",
+  "validation": "Local Release builds, separate install prefixes, native CTest suites run sequentially on logical CPUs 0,2,4,6 (one thread on each of four physical cores). OMP_NUM_THREADS=4, OPENBLAS_NUM_THREADS=1. Noetic used the local n3mapping-noetic-rc4:20261027 container.",
+  "inventory": {
+    "baseline_named_definitions": 859,
+    "release_named_definitions": 638,
+    "dev_named_definitions": 858,
+    "research_only_named_definitions": 220,
+    "consolidated_cases": 1,
+    "former_files_moved_as_units": 93,
+    "previous_tracked_tools_and_test_files": 178,
+    "release_tracked_tools_and_test_files": 90
+  },
+  "suites": {
+    "main/humble": {
+      "ctest_passed": 60,
+      "ctest_failed": 0,
+      "total_wall_s": 81.65,
+      "node_e2e_seconds": {
+        "test_logging_ros_e2e": 9.05,
+        "test_map_extension_ros_e2e": 6.83
+      },
+      "map_extension_route_seconds": 36.65,
+      "installed_package_bin_entries": 13,
+      "manifest_evaluator_installed": true,
+      "research_gate_installed": false
+    },
+    "dev/humble": {
+      "ctest_passed": 80,
+      "ctest_failed": 0,
+      "total_wall_s": 77.74,
+      "node_e2e_seconds": {
+        "test_logging_ros_e2e": 9.07,
+        "test_map_extension_ros_e2e": 6.67
+      },
+      "map_extension_route_seconds": 28.0,
+      "installed_package_bin_entries": 59,
+      "manifest_evaluator_installed": true,
+      "research_gate_installed": true
+    },
+    "main/noetic": {
+      "ctest_passed": 58,
+      "ctest_failed": 0,
+      "total_wall_s": 83.33,
+      "node_e2e_seconds": {
+        "test_logging_ros_e2e": 11.51,
+        "test_map_extension_ros_e2e": 9.13,
+        "test_noetic_output_smoke": 9.29
+      },
+      "map_extension_route_seconds": 31.47,
+      "installed_package_bin_entries": 13,
+      "manifest_evaluator_installed": true,
+      "research_gate_installed": false
+    },
+    "dev/noetic": {
+      "ctest_passed": 77,
+      "ctest_failed": 0,
+      "total_wall_s": 99.48,
+      "node_e2e_seconds": {
+        "test_logging_ros_e2e": 11.51,
+        "test_map_extension_ros_e2e": 9.99,
+        "test_noetic_output_smoke": 9.54
+      },
+      "map_extension_route_seconds": 34.0,
+      "installed_package_bin_entries": 52,
+      "manifest_evaluator_installed": true,
+      "research_gate_installed": true
+    }
+  },
+  "standalone_realtime_contract": {
+    "ctest_passed": 5,
+    "ctest_failed": 0,
+    "roscpp_present": false
+  },
+  "first_humble_run": "One map-extension route test reached its existing 60 s limit while sharing CPUs with builds. No timeout, assertion or SLAM parameter was changed. The isolated run and the final four-physical-core release and research runs passed."
+}
