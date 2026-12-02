@@ -31,9 +31,9 @@ fi
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/.." && pwd)"
 
-noetic_colcon_ignore="${repo_root}/noetic/COLCON_IGNORE"
-noetic_ament_ignore="${repo_root}/noetic/AMENT_IGNORE"
-humble_catkin_ignore="${repo_root}/humble/CATKIN_IGNORE"
+noetic_colcon_ignore="${repo_root}/ros_wrapper/noetic/COLCON_IGNORE"
+noetic_ament_ignore="${repo_root}/ros_wrapper/noetic/AMENT_IGNORE"
+humble_catkin_ignore="${repo_root}/ros_wrapper/humble/CATKIN_IGNORE"
 selection_file="${repo_root}/.distro_wrapper_selection"
 
 clear_markers() {

@@ -53,12 +53,6 @@ For either frontend, configure sensor extrinsics and timestamps, and keep the
 cloud's body frame consistent with odometry. The IMU body origin may differ
 from the robot base.
 
-See the [FAST-LIO shared-core validation](https://github.com/Killow1998/FAST_LIO/blob/main/docs/core_wrappers_20261027.md)
-and [FAST-LIVO2 integration validation](docs/evidence/fast_livo2_frontend_20261028.md)
-for tested revisions and scope. The FAST-LIVO2 Avia/MID360 continuation and
-cross-ROS reload results use simulation; general hardware accuracy remains
-unqualified. Corrupted maps from before the tracking repair require regeneration.
-
 ## Getting started
 
 The Humble and Noetic adapters share the `n3mapping` package name. Select the
@@ -72,8 +66,8 @@ src/n3mapping/scripts/select_distro_wrapper.sh humble
 colcon list
 ```
 
-The selector creates local ignore markers for `noetic/`. Verify that
-`colcon list` shows `n3mapping` only once, at `src/n3mapping/humble`.
+The selector creates local ignore markers for `ros_wrapper/noetic/`. Verify that
+`colcon list` shows `n3mapping` only once, at `src/n3mapping/ros_wrapper/humble`.
 
 Continue with the [Humble build instructions](docs/getting_started.md#ros-2-humble)
 or follow the [Noetic instructions](docs/getting_started.md#ros-1-noetic) for
@@ -112,10 +106,8 @@ roslaunch n3mapping localization.launch
 roslaunch n3mapping map_extension.launch
 ```
 
-All launch entries are argument-free. Shared parameters live in `config/n3mapping.yaml`;
-mode-specific parameters live in `config/mapping.yaml`, `config/map_extension.yaml` and
-`config/localization.yaml`. Set the map path before localization or map extension.
-Noetic product localization uses the verified bundle selected in `config/launch_noetic.yaml`
+Choose the mode with the launch file. Set input topics, frames, `map_path` and
+`map_save_path` in `config/n3mapping.yaml`. Noetic product localization uses the verified bundle selected in `config/launch_noetic.yaml`
 (`product.arguments`); it does not accept raw-map overrides. The managed ETC development
 entry receives the selected raw map and session through generated runtime YAML.
 
@@ -166,14 +158,8 @@ tools. Keep the map and Atlas together when deploying to another machine.
 | [Build and setup](docs/getting_started.md) | Dependencies, ROS builds, configuration, Atlas preparation |
 | [ROS interface](docs/ros_interface.md) | Topics, services, coordinate frames, status and timing |
 | [Logging and DDS](docs/logging.md) | Log storage, health counters, local point-cloud transport |
-| [Development](docs/development.md) | Core architecture, tests, offline evaluation |
 | [Field testing](docs/field_testing_zh.md) | Release installation and robot testing, in Chinese |
-| [Changelog](CHANGELOG.md) | Release history |
 
 ## License
 
 [BSD 3-Clause](LICENSE).
-
-### Configuration ownership
-
-`Config` in `src/config_defaults.cpp` owns shared defaults. `config/n3mapping.yaml` contains development overrides only; omitted fields are loaded from those defaults. Product bundles retain the frozen `product_v1.yaml` fingerprint. The development relocalization margin remains 0.25.

@@ -9,7 +9,7 @@
 #include <thread>
 #include <utility>
 #include "loop_closure_processing.h"
-#include "../background_worker.h"
+#include "background_worker.h"
 #include "n3mapping/graph_optimizer.h"
 #include "n3mapping/keyframe_manager.h"
 #include "n3mapping/point_cloud_matcher.h"

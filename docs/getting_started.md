@@ -1,6 +1,6 @@
 # Build and start N3Mapping
 
-[Project overview](../README.md) · [ROS interface](ros_interface.md) · [Development](development.md)
+[Project overview](../README.md) · [ROS interface](ros_interface.md)
 
 ## Prerequisites
 
@@ -24,9 +24,7 @@ or CMake prefix.
 GTSAM 4.1.1 is used by the existing build profiles; build it with
 `GTSAM_USE_SYSTEM_EIGEN=ON` so it uses the same Eigen as PCL. For dependencies
 without a ROS environment hook, set `CMAKE_PREFIX_PATH` and `LD_LIBRARY_PATH`
-to their install prefix and its `lib` directory. The
-[graph solver guide](graph_solver_execution.md) describes the GTSAM repair
-required for qualified parallel graph solves.
+to their install prefix and its `lib` directory. Unpatched GTSAM 4.1.1 uses serial graph elimination.
 
 ## Workspace
 
@@ -35,6 +33,8 @@ mkdir -p ~/ros_ws/src
 cd ~/ros_ws/src
 git clone https://github.com/Killow1998/n3mapping.git
 ```
+
+When updating an existing checkout from the top-level `humble/` or `noetic/` layout, select the adapter again and use a fresh CMake build directory for that package. Copy any map paths previously set in `config/localization.yaml` or `config/map_extension.yaml` to `config/n3mapping.yaml`. For different maps per session, use separate parameter files with the node.
 
 Select the adapter before running `rosdep`, so only the intended package is
 visible. The selection script creates local ignore markers.
@@ -146,8 +146,7 @@ roslaunch n3mapping mapping.launch
 ```
 
 Replace `mapping` with `localization` or `map_extension` to change the startup
-mode. Edit `config/<mode>.yaml` for mode-specific paths; shared tuning remains
-in `config/n3mapping.yaml`. Noetic product localization selects its verified bundle
+mode. Set map paths in `config/n3mapping.yaml`. Noetic product localization selects its verified bundle
 in `config/launch_noetic.yaml`. Visualization is configured in
 `config/launch_noetic.yaml` or `config/launch_humble.yaml`; launch accepts no arguments.
 The launch files default to
@@ -225,6 +224,3 @@ pose against nearby independent scans, then removes the effect of yaw via a
 Schur complement. Yellow or red can describe different failure modes, so use
 the reason codes before selecting a relocalization point. The tool assesses the
 supplied map and its poses offline.
-
-See [development and tests](development.md) for build profiles, E2E checks and
-offline evaluation tools, and [logging and DDS setup](logging.md) for diagnostics.

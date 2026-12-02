@@ -3,7 +3,7 @@ name: ROS CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 concurrency:
@@ -22,7 +22,7 @@ jobs:
         include:
           - ros_distro: humble
             ubuntu_codename: jammy
-            package_dir: humble
+            package_dir: ros_wrapper/humble
             ros_packages: >-
               ros-humble-ament-cmake
               ros-humble-ament-cmake-gtest
@@ -43,7 +43,7 @@ jobs:
               ros-humble-pcl-ros
           - ros_distro: noetic
             ubuntu_codename: focal
-            package_dir: noetic
+            package_dir: ros_wrapper/noetic
             ros_packages: >-
               ros-noetic-catkin
               ros-noetic-roscpp
@@ -114,9 +114,12 @@ jobs:
             pkg-config \
             protobuf-compiler \
             python3-colcon-common-extensions \
+            python3-pip \
+            python3-scipy \
             python3-rosdep \
             python3-vcstool \
             ${{ matrix.ros_packages }}
+          python3 -m pip install -r tools/product/requirements-product-tools.txt
           rosdep init || true
           rosdep update --rosdistro "${ROS_DISTRO}"
 
@@ -221,5 +224,12 @@ jobs:
           export CMAKE_PREFIX_PATH="${SMALL_GICP_PREFIX}:${GTSAM_PREFIX}:${CMAKE_PREFIX_PATH:-}"
           export LD_LIBRARY_PATH="${SMALL_GICP_PREFIX}/lib:${GTSAM_PREFIX}/lib:${GTSAM_PREFIX}/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
           cd "${ROS_WS}"
-          colcon test --packages-select n3mapping --event-handlers console_direct+
-          colcon test-result --verbose
+          set +u
+          source install/setup.bash
+          set -u
+          cd build/n3mapping
+          if [[ "${ROS_DISTRO}" == noetic ]]; then
+            cmake --build . --target tests --parallel 2
+          fi
+          ctest -N | grep -E 'Total Tests: [1-9][0-9]*$'
+          OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 ctest --output-on-failure -j1

@@ -5,9 +5,9 @@ function(n3mapping_add_nav_resource_reader target_name)
 
   add_library(${target_name} SHARED
     ${PROTO_SRCS}
-    ${N3MAPPING_ROOT}/src/n3map_proto_reader.cpp
-    ${N3MAPPING_ROOT}/src/n3map_proto_utils.cpp
-    ${N3MAPPING_ROOT}/src/n3map_nav_resource_reader.cpp
+    ${N3MAPPING_ROOT}/src/map_io/n3map_proto_reader.cpp
+    ${N3MAPPING_ROOT}/src/map_io/n3map_proto_utils.cpp
+    ${N3MAPPING_ROOT}/src/map_io/n3map_nav_resource_reader.cpp
   )
 
   target_include_directories(${target_name} PUBLIC
