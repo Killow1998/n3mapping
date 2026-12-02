@@ -743,3 +743,11 @@ Use the [changelog](../CHANGELOG.md) for release history and the
 ablations and dataset limitations belong in the existing `docs/evidence/`
 records. The [runtime measurements](evidence/runtime_cpu_20261017/README.md)
 link the corresponding full-route experiments.
+
+## Repository layout and release validation
+
+Use the [maintenance and release procedure](README.md) for new issues. The shared core, ROS wrappers, interfaces and tool entry points use the same paths on both branches. For an upgrade, follow the [package build and configuration guide](../docs/getting_started.md).
+
+The native Release checks on the reorganized tree at `945a2a7` passed 75/75 on Humble (research tools enabled) and 67/67 on Noetic (default profile). Both included localization-to-extension, map save/reload, and logging E2E. The suites share 65 CTest entries. Humble also ran six research-tool checks, three adapter checks and the point-time normalization check. Noetic ran its output queue and output smoke checks.
+
+The [November 28 CI run](https://github.com/Killow1998/n3mapping/actions/runs/46156421116) built both packages but selected zero tests. CI now runs CTest from the configured package build tree and checks that the inventory is nonempty. The [first complete CI run](https://github.com/Killow1998/n3mapping/actions/runs/46841539384) exercised 69 Humble and 67 Noetic entries. Both clean images needed the Python Protobuf runtime for the submap comparison test.

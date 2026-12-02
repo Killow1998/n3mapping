@@ -115,6 +115,7 @@ jobs:
             protobuf-compiler \
             python3-colcon-common-extensions \
             python3-pip \
+            python3-protobuf \
             python3-scipy \
             python3-rosdep \
             python3-vcstool \
