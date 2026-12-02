@@ -65,7 +65,7 @@ std::filesystem::path findKittiEvalTool()
 std::filesystem::path findLoopDebugAnalyzer()
 {
     const std::filesystem::path source_tool =
-        std::filesystem::path(N3MAPPING_SOURCE_DIR) / "tools/evaluation" / "n3mapping_loop_debug_analyze.py";
+        std::filesystem::path(N3MAPPING_SOURCE_DIR) / "maintenance/tools/evaluation" / "n3mapping_loop_debug_analyze.py";
     if (std::filesystem::exists(source_tool)) return source_tool;
     return {};
 }
@@ -73,7 +73,7 @@ std::filesystem::path findLoopDebugAnalyzer()
 std::filesystem::path findLoopCandidateBenchmarkTool()
 {
     const std::filesystem::path source_tool =
-        std::filesystem::path(N3MAPPING_SOURCE_DIR) / "tools/evaluation" / "n3mapping_loop_candidate_benchmark.py";
+        std::filesystem::path(N3MAPPING_SOURCE_DIR) / "maintenance/tools/evaluation" / "n3mapping_loop_candidate_benchmark.py";
     if (std::filesystem::exists(source_tool)) return source_tool;
     return {};
 }
@@ -81,7 +81,7 @@ std::filesystem::path findLoopCandidateBenchmarkTool()
 std::filesystem::path findEvalMatrixTool()
 {
     const std::filesystem::path source_tool =
-        std::filesystem::path(N3MAPPING_SOURCE_DIR) / "tools/evaluation" / "n3mapping_eval_matrix.py";
+        std::filesystem::path(N3MAPPING_SOURCE_DIR) / "maintenance/tools/evaluation" / "n3mapping_eval_matrix.py";
     if (std::filesystem::exists(source_tool)) return source_tool;
     return {};
 }
@@ -89,7 +89,7 @@ std::filesystem::path findEvalMatrixTool()
 std::filesystem::path findLoopEvidenceCorrelationTool()
 {
     const std::filesystem::path source_tool =
-        std::filesystem::path(N3MAPPING_SOURCE_DIR) / "tools/evaluation" / "n3mapping_loop_evidence_correlation.py";
+        std::filesystem::path(N3MAPPING_SOURCE_DIR) / "maintenance/tools/evaluation" / "n3mapping_loop_evidence_correlation.py";
     if (std::filesystem::exists(source_tool)) return source_tool;
     return {};
 }

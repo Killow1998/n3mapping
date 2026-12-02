@@ -1,5 +1,5 @@
 #include "n3mapping/graph_factor_noise.h"
-#include "../../src/registration/planar_geometry/association.h"
+#include "../../../src/registration/planar_geometry/association.h"
 #include "n3mapping/n3map_proto_utils.h"
 #include "planar_geometry/factor_audit.h"
 #include <chrono>

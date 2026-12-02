@@ -14,7 +14,10 @@ from pathlib import Path
 import subprocess
 import sys
 from typing import Any
-from zoneinfo import ZoneInfo
+if sys.version_info >= (3, 9):
+    from zoneinfo import ZoneInfo
+else:
+    from backports.zoneinfo import ZoneInfo
 
 
 CONTRACT_SCHEMA = "n3mapping_final_acceptance_contract_v1"

@@ -1,6 +1,6 @@
 # N3Mapping maintenance and release
 
-Use GitHub Issues for problem reports. Develop against `dev`; use that branch as the base of maintenance pull requests. The [development guide](development.md) describes existing checks. Keep reproductions, measurements and validation decisions in [evidence](evidence/) with the source revision and relevant environment. Store large recordings outside Git.
+Use GitHub Issues for problem reports. Develop against `dev`; use that branch as the base of maintenance pull requests. The [development guide](development.md) describes existing checks. Keep reproductions, measurements and validation decisions in [evidence](evidence/) with the source revision and relevant environment. Store large recordings outside Git. Research tools, fixtures, tests and their CMake catalogue live under this directory. Build them on dev with `-DN3MAPPING_BUILD_RESEARCH_TOOLS=ON` and the native testing option. The default build on both branches contains the operator tools and production regressions. For Product V1 acceptance, run the dev orchestration against the node and manifest evaluator from the same clean release installation (research tools OFF).
 
 1. Reproduce the issue on an identified revision. Record the observable failure, affected ROS adapter, and acceptance case in the issue.
 2. Fix it on a branch from `dev` and merge into `dev`. Run the existing checks for the affected entry points. Record the verified commit, result and remaining limitations in the development record.

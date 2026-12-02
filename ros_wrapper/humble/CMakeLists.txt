@@ -11,7 +11,11 @@ get_filename_component(N3MAPPING_ROOT "${N3MAPPING_ROOT}" ABSOLUTE)
 add_compile_definitions(N3MAPPING_SOURCE_DIR="${N3MAPPING_ROOT}")
 option(BUILD_TESTING "Build the testing tree." OFF)
 option(N3MAPPING_BUILD_RESEARCH_TOOLS
-  "Build and install offline synthetic/dataset/research tools." OFF)
+  "Build the dev branch research tools and evaluation suite." OFF)
+
+if(N3MAPPING_BUILD_RESEARCH_TOOLS AND NOT EXISTS "${N3MAPPING_ROOT}/maintenance/research.cmake")
+  message(FATAL_ERROR "Research tools are maintained on the dev branch.")
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -122,14 +126,6 @@ target_link_libraries(n3mapping_relocalizability_heatmap
   glog::glog
 )
 
-add_executable(n3mapping_rhpd_recall_eval
-  ${N3MAPPING_ROOT}/tools/evaluation/rhpd_recall_eval.cpp
-)
-target_link_libraries(n3mapping_rhpd_recall_eval
-  n3mapping_core
-  ${PCL_LIBRARIES}
-)
-
 add_executable(n3mapping_filter_nav_pbstream
   ${N3MAPPING_ROOT}/tools/map/n3mapping_filter_nav_pbstream.cpp
 )
@@ -156,83 +152,6 @@ target_link_libraries(n3mapping_relocalization_manifest_eval
   glog::glog
 )
 
-if(N3MAPPING_BUILD_RESEARCH_TOOLS)
-  add_executable(n3mapping_planar_geometry_eval
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_planar_geometry_eval.cpp
-  )
-  target_include_directories(n3mapping_planar_geometry_eval PRIVATE ${JSONCPP_INCLUDE_DIRS})
-  target_link_libraries(n3mapping_planar_geometry_eval n3mapping_core ${JSONCPP_LIBRARIES} TBB::tbb)
-
-  add_executable(n3mapping_registration_cross_eval
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_registration_cross_eval.cpp
-  )
-  target_link_libraries(n3mapping_registration_cross_eval
-    n3mapping_core
-    ${PCL_LIBRARIES}
-    glog::glog
-  )
-
-  add_executable(n3mapping_synthetic_relocalization_eval
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_synthetic_relocalization_eval.cpp
-  )
-  target_link_libraries(n3mapping_synthetic_relocalization_eval
-    n3mapping_core
-    ${PCL_LIBRARIES}
-    glog::glog
-  )
-
-  add_executable(n3mapping_kitti360_reader
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_kitti360_reader.cpp
-  )
-
-  add_executable(n3mapping_kitti360_eval
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_kitti360_eval.cpp
-  )
-  target_link_libraries(n3mapping_kitti360_eval
-    n3mapping_core
-    ${PCL_LIBRARIES}
-    glog::glog
-  )
-
-  add_executable(n3mapping_m2dgr_eval
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_m2dgr_eval.cpp
-  )
-  target_link_libraries(n3mapping_m2dgr_eval
-    n3mapping_core
-    ${PCL_LIBRARIES}
-    glog::glog
-    OpenSSL::Crypto
-  )
-
-  add_executable(n3mapping_synthetic_relocalization_publisher
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_synthetic_relocalization_publisher.cpp
-  )
-  target_link_libraries(n3mapping_synthetic_relocalization_publisher
-    n3mapping_core
-    ${PCL_LIBRARIES}
-  )
-  ament_target_dependencies(n3mapping_synthetic_relocalization_publisher
-    rclcpp
-    sensor_msgs
-    nav_msgs
-    pcl_conversions
-  )
-
-  add_executable(n3mapping_synthetic_relocalization_visualizer
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_synthetic_relocalization_visualizer.cpp
-  )
-  target_link_libraries(n3mapping_synthetic_relocalization_visualizer
-    n3mapping_core
-    ${PCL_LIBRARIES}
-  )
-  ament_target_dependencies(n3mapping_synthetic_relocalization_visualizer
-    rclcpp
-    sensor_msgs
-    visualization_msgs
-    pcl_conversions
-  )
-endif()
-
 install(TARGETS
   n3mapping_core
   n3map_nav_resource_reader
@@ -243,7 +162,6 @@ install(TARGETS
   n3mapping_filter_nav_pbstream
   n3mapping_dense_trajectory_export
   n3mapping_relocalization_manifest_eval
-  n3mapping_rhpd_recall_eval
   EXPORT export_n3mapping
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
@@ -251,75 +169,15 @@ install(TARGETS
 )
 
 install(PROGRAMS
-  ${N3MAPPING_ROOT}/tools/replay/extract_ros1_relocalization_manifest.py
-  ${N3MAPPING_ROOT}/tools/replay/n3mapping_ros1_raw_bag_inventory.py
-  ${N3MAPPING_ROOT}/tools/replay/n3mapping_same_frame_reference_join.py
   ${N3MAPPING_ROOT}/tools/product/n3mapping_product_bundle.py
   ${N3MAPPING_ROOT}/tools/product/n3mapping_support_bundle.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_product_gate.py
   ${N3MAPPING_ROOT}/tools/product/n3mapping_product_identity.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_product_preflight.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_product_authority_runner.py
   ${N3MAPPING_ROOT}/tools/product/n3mapping_product_runtime.py
   ${N3MAPPING_ROOT}/tools/replay/n3mapping_deterministic_ros2_replay.py
   ${N3MAPPING_ROOT}/tools/replay/n3mapping_normalize_point_time.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_raw_lio_replay_evidence.py
   ${N3MAPPING_ROOT}/tools/product/n3mapping_ros1_raw_bag_slice.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_submap_graph_trial_qualify.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_submap_graph_trial_compare.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_runtime_performance_analyze.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_process_resource_sample.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_runtime_performance_run.py
-  ${N3MAPPING_ROOT}/tools/product/n3mapping_runtime_performance_gate.py
   DESTINATION lib/${PROJECT_NAME}
 )
-
-if(N3MAPPING_BUILD_RESEARCH_TOOLS)
-  install(TARGETS
-    n3mapping_planar_geometry_eval
-    n3mapping_registration_cross_eval
-    n3mapping_synthetic_relocalization_eval
-    n3mapping_kitti360_reader
-    n3mapping_kitti360_eval
-    n3mapping_m2dgr_eval
-    n3mapping_synthetic_relocalization_publisher
-    n3mapping_synthetic_relocalization_visualizer
-    RUNTIME DESTINATION lib/${PROJECT_NAME}
-  )
-
-  install(PROGRAMS
-    ${N3MAPPING_ROOT}/tools/evaluation/run_synthetic_relocalization_matrix.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_loop_debug_analyze.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_loop_candidate_benchmark.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_dataset_readiness.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_episode_freeze.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_episode_benchmark.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_episode_diagnose.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_episode_review_prepare.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_surface_overlap_audit.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_runtime_signal_audit.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_keyframe_surface_support_audit.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_multiview_free_space_audit.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_verifier_pair_freeze.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_verifier_split_freeze.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_frozen_bev_verifier_audit.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_eval_matrix.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_eval_validate.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_eval_compare.py
-    ${N3MAPPING_ROOT}/tools/evaluation/n3mapping_synthetic_eval_gate.py
-    ${N3MAPPING_ROOT}/tools/product/n3mapping_fa02_freeze.py
-    ${N3MAPPING_ROOT}/tools/product/n3mapping_fa02_gate.py
-    ${N3MAPPING_ROOT}/tools/product/n3mapping_fa02_run.py
-    ${N3MAPPING_ROOT}/tools/product/n3mapping_fa02b_gate.py
-    ${N3MAPPING_ROOT}/tools/product/n3mapping_fa02b_run.py
-    DESTINATION lib/${PROJECT_NAME}
-  )
-
-  install(FILES
-    ${N3MAPPING_ROOT}/test/fixtures/eval_v2/synthetic_frozen_contract.yaml
-    DESTINATION share/${PROJECT_NAME}/eval_contracts
-  )
-endif()
 
 install(FILES ${PROTO_HDRS} DESTINATION include)
 ament_export_targets(export_n3mapping HAS_LIBRARY_TARGET)
@@ -364,13 +222,6 @@ install(FILES
   launch/n3.rviz
   DESTINATION share/${PROJECT_NAME}/launch
 )
-if(N3MAPPING_BUILD_RESEARCH_TOOLS)
-  install(FILES
-    launch/synthetic_relocalization_visualization.launch.py
-    launch/synthetic_relocalization_visualization.rviz
-    DESTINATION share/${PROJECT_NAME}/launch
-  )
-endif()
 
 install(DIRECTORY ${N3MAPPING_ROOT}/config/
   DESTINATION share/${PROJECT_NAME}/config
@@ -408,28 +259,12 @@ if(BUILD_TESTING)
   set_tests_properties(test_n3mapping_product_bundle PROPERTIES TIMEOUT 30)
 
   add_test(
-    NAME test_n3mapping_product_gate
-    COMMAND ${CMAKE_COMMAND} -E env
-      PYTHONDONTWRITEBYTECODE=1
-      ${Python3_EXECUTABLE} -B ${N3MAPPING_ROOT}/test/tools/test_n3mapping_product_gate.py
-  )
-  set_tests_properties(test_n3mapping_product_gate PROPERTIES TIMEOUT 30)
-
-  add_test(
     NAME test_n3mapping_product_runtime
     COMMAND ${CMAKE_COMMAND} -E env
       PYTHONDONTWRITEBYTECODE=1
       ${Python3_EXECUTABLE} -B ${N3MAPPING_ROOT}/test/tools/test_n3mapping_product_runtime.py
   )
   set_tests_properties(test_n3mapping_product_runtime PROPERTIES TIMEOUT 30)
-
-  add_test(
-    NAME test_n3mapping_product_preflight
-    COMMAND ${CMAKE_COMMAND} -E env
-      PYTHONDONTWRITEBYTECODE=1
-      ${Python3_EXECUTABLE} -B ${N3MAPPING_ROOT}/test/tools/test_n3mapping_product_preflight.py
-  )
-  set_tests_properties(test_n3mapping_product_preflight PROPERTIES TIMEOUT 60)
 
   add_test(
     NAME test_n3mapping_source_tree_guard
@@ -439,14 +274,6 @@ if(BUILD_TESTING)
       ${N3MAPPING_ROOT}/test/tools/test_n3mapping_source_tree_guard.py
   )
   set_tests_properties(test_n3mapping_source_tree_guard PROPERTIES TIMEOUT 30)
-
-  add_test(
-    NAME test_n3mapping_raw_lio_replay_evidence
-    COMMAND ${CMAKE_COMMAND} -E env
-      PYTHONDONTWRITEBYTECODE=1
-      ${Python3_EXECUTABLE} -B ${N3MAPPING_ROOT}/test/tools/test_n3mapping_raw_lio_replay_evidence.py
-  )
-  set_tests_properties(test_n3mapping_raw_lio_replay_evidence PROPERTIES TIMEOUT 60)
 
   add_test(
     NAME test_n3mapping_normalize_point_time
@@ -470,85 +297,6 @@ if(BUILD_TESTING)
       ${Python3_EXECUTABLE} -B ${N3MAPPING_ROOT}/test/core/test_config_reaches_behaviour.py
   )
   set_tests_properties(test_config_reaches_behaviour PROPERTIES TIMEOUT 60)
-
-  add_test(
-    NAME test_n3mapping_data_contract_tools
-    COMMAND ${CMAKE_COMMAND} -E env
-      PYTHONDONTWRITEBYTECODE=1
-      ${Python3_EXECUTABLE} -B ${N3MAPPING_ROOT}/test/tools/test_n3mapping_data_contract_tools.py
-  )
-  set_tests_properties(test_n3mapping_data_contract_tools PROPERTIES TIMEOUT 30)
-
-  add_test(
-    NAME test_n3mapping_submap_graph_trial_qualify
-    COMMAND ${CMAKE_COMMAND} -E env
-      PYTHONDONTWRITEBYTECODE=1
-      ${Python3_EXECUTABLE} -B
-      ${N3MAPPING_ROOT}/test/tools/test_n3mapping_submap_graph_trial_qualify.py
-  )
-  set_tests_properties(test_n3mapping_submap_graph_trial_qualify PROPERTIES TIMEOUT 30)
-
-  add_test(
-    NAME test_n3mapping_submap_graph_trial_compare
-    COMMAND ${CMAKE_COMMAND} -E env
-      PYTHONDONTWRITEBYTECODE=1
-      ${Python3_EXECUTABLE} -B
-      ${N3MAPPING_ROOT}/test/tools/test_n3mapping_submap_graph_trial_compare.py
-  )
-  set_tests_properties(test_n3mapping_submap_graph_trial_compare PROPERTIES TIMEOUT 30)
-
-  add_test(
-    NAME test_n3mapping_runtime_performance_analyze
-    COMMAND ${CMAKE_COMMAND} -E env
-      PYTHONDONTWRITEBYTECODE=1
-      ${Python3_EXECUTABLE} -B
-      ${N3MAPPING_ROOT}/test/tools/test_n3mapping_runtime_performance_analyze.py
-  )
-  set_tests_properties(test_n3mapping_runtime_performance_analyze PROPERTIES TIMEOUT 30)
-
-  add_test(
-    NAME test_n3mapping_runtime_performance_run
-    COMMAND ${CMAKE_COMMAND} -E env
-      PYTHONDONTWRITEBYTECODE=1
-      ${Python3_EXECUTABLE} -B
-      ${N3MAPPING_ROOT}/test/tools/test_n3mapping_runtime_performance_run.py
-  )
-  set_tests_properties(test_n3mapping_runtime_performance_run PROPERTIES TIMEOUT 30)
-
-  add_test(
-    NAME test_n3mapping_runtime_performance_gate
-    COMMAND ${CMAKE_COMMAND} -E env
-      PYTHONDONTWRITEBYTECODE=1
-      ${Python3_EXECUTABLE} -B
-      ${N3MAPPING_ROOT}/test/tools/test_n3mapping_runtime_performance_gate.py
-  )
-  set_tests_properties(test_n3mapping_runtime_performance_gate PROPERTIES TIMEOUT 30)
-
-  if(N3MAPPING_BUILD_RESEARCH_TOOLS)
-    add_test(
-      NAME test_n3mapping_eval_tools
-      COMMAND ${CMAKE_COMMAND} -E env
-        PYTHONDONTWRITEBYTECODE=1
-        ${Python3_EXECUTABLE} -B ${N3MAPPING_ROOT}/test/tools/test_n3mapping_eval_tools.py
-    )
-    set_tests_properties(test_n3mapping_eval_tools PROPERTIES TIMEOUT 60)
-
-    add_test(
-      NAME test_n3mapping_fa02_tools
-      COMMAND ${CMAKE_COMMAND} -E env
-        PYTHONDONTWRITEBYTECODE=1
-        ${Python3_EXECUTABLE} -B ${N3MAPPING_ROOT}/test/tools/test_n3mapping_fa02_tools.py
-    )
-    set_tests_properties(test_n3mapping_fa02_tools PROPERTIES TIMEOUT 60)
-
-    add_test(
-      NAME test_n3mapping_fa02b_tools
-      COMMAND ${CMAKE_COMMAND} -E env
-        PYTHONDONTWRITEBYTECODE=1
-        ${Python3_EXECUTABLE} -B ${N3MAPPING_ROOT}/test/tools/test_n3mapping_fa02b_tools.py
-    )
-    set_tests_properties(test_n3mapping_fa02b_tools PROPERTIES TIMEOUT 60)
-  endif()
 
   ament_add_gtest(test_ros_output_contract ${N3MAPPING_ROOT}/test/ros/test_ros_output_contract.cpp)
   target_compile_definitions(test_ros_output_contract PRIVATE N3MAPPING_ROS2_OUTPUT_TEST)
@@ -578,6 +326,10 @@ if(BUILD_TESTING)
   include(${N3MAPPING_ROOT}/cmake/n3mapping_core_tests.cmake)
 
   n3mapping_add_static_checks()
+endif()
+
+if(N3MAPPING_BUILD_RESEARCH_TOOLS)
+  include(${N3MAPPING_ROOT}/maintenance/research.cmake)
 endif()
 
 ament_package()

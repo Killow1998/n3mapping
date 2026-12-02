@@ -117,9 +117,9 @@ class SubmapGraphTrialCompareTest(unittest.TestCase):
         subprocess.run(
             [
                 "protoc",
-                f"-I{ROOT / 'interfaces/proto'}",
+                f"-I{ROOT.parent / 'interfaces/proto'}",
                 f"--python_out={cls.proto_dir}",
-                str(ROOT / "interfaces/proto" / "n3map.proto"),
+                str(ROOT.parent / "interfaces/proto" / "n3map.proto"),
             ],
             check=True,
             capture_output=True,

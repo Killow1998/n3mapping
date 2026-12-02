@@ -12,7 +12,10 @@ import shutil
 import subprocess
 import sys
 from typing import Any
-from zoneinfo import ZoneInfo
+if sys.version_info >= (3, 9):
+    from zoneinfo import ZoneInfo
+else:
+    from backports.zoneinfo import ZoneInfo
 
 from n3mapping_fa02_freeze import freeze, load_json, sha256_file
 from n3mapping_fa02_gate import EXIT_CODES, evaluate

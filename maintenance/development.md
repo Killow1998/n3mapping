@@ -457,7 +457,7 @@ the conversion boundary for seconds.
 C++ checks use `.clang-tidy` and `.clang-format`; adapter formatting retains four
 spaces. Enable `CMAKE_EXPORT_COMPILE_COMMANDS` for the native build and run
 `clang-tidy -p <build-directory> <source.cpp>`. The standalone
-`test/realtime_contract` CMake entry also accepts
+`maintenance/test/realtime_contract` CMake entry also accepts
 `-DCMAKE_CXX_CLANG_TIDY=clang-tidy` to analyze production output sources during
 the build. Install the matching Clang/OpenMP development headers when using a
 standalone LLVM installation. Use `clang-format-diff -p1` on changed C++ hunks
@@ -585,6 +585,8 @@ For a local change, append `-R '<affected test expression>'` to run the relevant
 existing tests; run the full suite for a release candidate. Keep research tools
 in a separate development profile if enabling `N3MAPPING_BUILD_RESEARCH_TOOLS`.
 
+Install the dev-only Python dependencies with `python3 -m pip install -r maintenance/tools/product/requirements.txt` before the research checks.
+
 ## Noetic tests
 
 Install `tools/product/requirements-product-tools.txt` before running the complete suite;
@@ -622,7 +624,7 @@ RViz visualization:
 
 ```bash
 # First set the map and tool options in config/launch_humble.yaml.
-# Noetic uses config/launch_noetic.yaml; neither launch accepts arguments.
+# Noetic uses config/launch_noetic_research.yaml; neither launch accepts arguments.
 ros2 launch n3mapping synthetic_relocalization_visualization.launch.py
 ```
 

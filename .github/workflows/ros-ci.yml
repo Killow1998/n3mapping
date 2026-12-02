@@ -120,7 +120,13 @@ jobs:
             python3-rosdep \
             python3-vcstool \
             ${{ matrix.ros_packages }}
-          python3 -m pip install -r tools/product/requirements-product-tools.txt
+          if [[ -f maintenance/research.cmake ]]; then
+            python3 -m pip install -r maintenance/tools/product/requirements.txt
+            echo "N3M_RESEARCH=ON" >> "${GITHUB_ENV}"
+          else
+            python3 -m pip install -r tools/product/requirements-product-tools.txt
+            echo "N3M_RESEARCH=OFF" >> "${GITHUB_ENV}"
+          fi
           rosdep init || true
           rosdep update --rosdistro "${ROS_DISTRO}"
 
@@ -200,6 +206,7 @@ jobs:
             --base-paths "${GITHUB_WORKSPACE}/${PACKAGE_DIR}" \
             --packages-select n3mapping \
             --cmake-args \
+              -DN3MAPPING_BUILD_RESEARCH_TOOLS="${N3M_RESEARCH}" \
               -DBUILD_TESTING=ON \
               -DCATKIN_ENABLE_TESTING=ON \
               -DCMAKE_BUILD_TYPE=Release 2>&1 | tee "${build_log}"

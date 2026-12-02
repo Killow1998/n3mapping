@@ -10,7 +10,7 @@ find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(JSONCPP REQUIRED jsoncpp)
 enable_testing()
-get_filename_component(N3MAPPING_ROOT ../.. ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+get_filename_component(N3MAPPING_ROOT ../../.. ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Build the production output implementation directly, without a mapping backend
 # or a previously built core that could hide stale symbols.
@@ -25,7 +25,7 @@ target_link_libraries(n3mapping_output_contract PUBLIC
   Eigen3::Eigen Threads::Threads ${JSONCPP_LIBRARIES} ${PCL_LIBRARIES})
 
 foreach(target IN ITEMS test_realtime_odometry test_realtime_projection_contract test_realtime_output)
-  add_executable(${target} ../${target}.cpp)
+  add_executable(${target} ${N3MAPPING_ROOT}/test/core/${target}.cpp)
   target_link_libraries(${target} n3mapping_output_contract GTest::GTest GTest::Main)
   add_test(NAME ${target} COMMAND ${target})
 endforeach()
@@ -34,7 +34,7 @@ endforeach()
 find_package(roscpp QUIET)
 if(roscpp_FOUND)
   foreach(target IN ITEMS test_ros_output_contract test_noetic_live_output_queues)
-    add_executable(${target} ../${target}.cpp)
+    add_executable(${target} ${N3MAPPING_ROOT}/test/ros/${target}.cpp)
     target_include_directories(${target} PRIVATE ${roscpp_INCLUDE_DIRS})
     target_link_libraries(${target}
       n3mapping_output_contract GTest::GTest GTest::Main ${roscpp_LIBRARIES})
@@ -44,5 +44,5 @@ endif()
 
 foreach(check IN ITEMS core_no_ros_includes noetic_wrapper)
   add_test(NAME ${check} COMMAND ${CMAKE_COMMAND} -DROOT_DIR=${N3MAPPING_ROOT}
-    -P ${N3MAPPING_ROOT}/test/check_${check}.cmake)
+    -P ${N3MAPPING_ROOT}/test/ros/check_${check}.cmake)
 endforeach()

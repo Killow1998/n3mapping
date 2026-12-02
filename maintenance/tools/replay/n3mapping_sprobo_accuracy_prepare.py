@@ -78,7 +78,7 @@ def main():
     parser.add_argument("--mapping-manifest", type=Path)
     parser.add_argument("--mapping-keyframes", type=Path)
     parser.add_argument("--livox-msg-dir", type=Path,
-                        default=Path(__file__).resolve().parents[3] / "livox_ros_driver2/msg")
+                        default=Path(__file__).resolve().parents[4] / "livox_ros_driver2/msg")
     args = parser.parse_args()
     if bool(args.mapping_manifest) != bool(args.mapping_keyframes):
         parser.error("Supply both mapping manifest and mapping keyframes, or neither")

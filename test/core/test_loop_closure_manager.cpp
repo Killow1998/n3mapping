@@ -915,31 +915,15 @@ TEST(LoopClosureManagerTest, FilterValidLoopsDoesNotRejectLargeMeasurementResidu
     bad_z.query_id = 3;
     bad_z.T_measurement_residual.translation().z() = 5.1;
 
-    auto result = manager.filterValidLoops({valid, bad_z});
-    ASSERT_EQ(result.size(), 2u);
+    VerifiedLoop large_z = valid;
+    large_z.query_id = 4;
+    large_z.T_measurement_residual.translation().z() = 100.0;
+
+    auto result = manager.filterValidLoops({valid, bad_z, large_z});
+    ASSERT_EQ(result.size(), 3u);
+    EXPECT_EQ(result[0].query_id, 1);
     EXPECT_EQ(result[1].query_id, 3);
-}
-
-TEST(LoopClosureManagerTest, FilterValidLoopsIgnoresMeasurementResidualZ)
-{
-    Config config;
-    config.loop_min_inlier_ratio = 0.3;
-    config.loop_fitness_threshold = 1.0;
-
-    LoopClosureManager manager(config);
-
-    VerifiedLoop loop;
-    loop.query_id = 1;
-    loop.match_id = 2;
-    loop.verified = true;
-    loop.inlier_ratio = 0.5;
-    loop.fitness_score = 0.5;
-    loop.T_measurement_residual = Eigen::Isometry3d::Identity();
-    loop.T_measurement_residual.translation().z() = 100.0;
-
-    auto result = manager.filterValidLoops({loop});
-    ASSERT_EQ(result.size(), 1u);
-    EXPECT_EQ(result.front().query_id, 1);
+    EXPECT_EQ(result[2].query_id, 4);
 }
 
 TEST(LoopClosureManagerTest, SelectBestPerQueryChoosesHighestRefereeEnergy)

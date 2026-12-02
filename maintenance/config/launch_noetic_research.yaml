@@ -1,0 +1,8 @@
+synthetic_visualization:
+  enabled: true
+  program: [rviz, rviz]
+  arguments: [-d, "$(find n3mapping)/launch/synthetic_relocalization_visualization_noetic.rviz"]
+synthetic:
+  enabled: true
+  program: [n3mapping, n3mapping_synthetic_relocalization_visualizer]
+  arguments: [--map, ""]

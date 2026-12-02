@@ -1,0 +1,1 @@
+../../../test/tools/product_test_elf.py

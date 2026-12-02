@@ -288,7 +288,7 @@ class RuntimePerformanceGateTest(unittest.TestCase):
             quality(self.reference_sha),
             self.run_dirs,
             self.reference_map,
-            ROOT / "interfaces/proto" / "n3map.proto",
+            ROOT.parent / "interfaces/proto" / "n3map.proto",
             map_inspector=lambda *unused: copy.deepcopy(observed),
         )
 

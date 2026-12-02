@@ -1,0 +1,4 @@
+synthetic_visualization:
+  enabled: true
+  configuration: synthetic_relocalization_visualization.rviz
+synthetic_arguments: [--map, ""]
