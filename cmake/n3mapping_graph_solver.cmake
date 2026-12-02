@@ -42,7 +42,7 @@ endif()
 if(NOT N3MAPPING_GTSAM_BUILD_ID)
   set(N3MAPPING_GTSAM_LOCKED_ELIMINATION 0)
 endif()
-configure_file("${N3MAPPING_ROOT}/src/graph_solver_dependency.h.in"
+configure_file("${N3MAPPING_ROOT}/src/pose_graph/graph_solver_dependency.h.in"
   "${PROTO_GEN_DIR}/graph_solver_dependency.h")
 if(N3MAPPING_GTSAM_LOCKED_ELIMINATION)
   message(STATUS "N3M graph solves: lock-protected GTSAM ${N3MAPPING_GTSAM_BUILD_ID}, bounded by num_threads")

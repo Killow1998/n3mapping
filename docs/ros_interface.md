@@ -49,8 +49,7 @@ the same extension session. The live correction, projection session and lock
 counter are retained. Use `map_save_path` to select the extension destination
 when starting the node. The save service is available during localization but
 rejects writes until extension starts. A different map or restarted LIO source
-still needs the normal localization lifecycle. See the
-[handoff validation and Jetson audit](evidence/localization_to_extension_20261027.md).
+still needs the normal localization lifecycle.
 
 ## Status and freshness
 

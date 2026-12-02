@@ -34,7 +34,7 @@ if(OpenMP_CXX_FOUND)
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${OpenMP_CXX_FLAGS}")
 endif()
 
-set(PROTO_DIR ${N3MAPPING_ROOT}/proto)
+set(PROTO_DIR ${N3MAPPING_ROOT}/interfaces/proto)
 set(PROTO_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/proto_gen)
 file(MAKE_DIRECTORY ${PROTO_GEN_DIR})
 include(${N3MAPPING_ROOT}/cmake/n3mapping_graph_solver.cmake)

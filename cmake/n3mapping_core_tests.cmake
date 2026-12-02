@@ -2,9 +2,9 @@
 function(n3mapping_add_core_test name)
   cmake_parse_arguments(TEST "MOCK" "" "SOURCES;LIBRARIES" ${ARGN})
   if(NOT TEST_SOURCES)
-    set(TEST_SOURCES ${N3MAPPING_ROOT}/test/${name}.cpp)
+    set(TEST_SOURCES ${N3MAPPING_ROOT}/test/core/${name}.cpp)
   endif()
-  list(APPEND TEST_SOURCES ${N3MAPPING_ROOT}/test/n3mapping_gtest_main.cpp)
+  list(APPEND TEST_SOURCES ${N3MAPPING_ROOT}/test/support/n3mapping_gtest_main.cpp)
   if(COMMAND ament_add_gtest)
     if(TEST_MOCK)
       ament_add_gmock(${name} ${TEST_SOURCES} TIMEOUT 60 SKIP_LINKING_MAIN_LIBRARIES)
@@ -52,7 +52,6 @@ foreach(name
     test_mapping_resuming
     test_mapping_resuming_pbt
     test_n3mapping_core
-    test_n3mapping_filter_nav_pbstream
     test_odometry_sanity
     test_point_cloud_matcher_pbt
     test_realtime_projection_contract
@@ -71,22 +70,22 @@ endforeach()
 
 n3mapping_add_core_test(test_graph_solver_execution LIBRARIES n3mapping_core TBB::tbb)
 n3mapping_add_core_test(test_realtime_odometry LIBRARIES ${PCL_LIBRARIES})
-n3mapping_add_core_test(test_dense_trajectory_export LIBRARIES n3map_nav_resource_reader)
+n3mapping_add_core_test(test_dense_trajectory_export SOURCES ${N3MAPPING_ROOT}/test/tools/test_dense_trajectory_export.cpp LIBRARIES n3map_nav_resource_reader)
 n3mapping_add_core_test(test_map_serializer LIBRARIES n3mapping_core n3map_nav_resource_reader)
 n3mapping_add_core_test(test_loop_closure_manager MOCK LIBRARIES n3mapping_core)
 n3mapping_add_core_test(test_point_cloud_matcher
-  SOURCES ${N3MAPPING_ROOT}/test/test_point_cloud_matcher.cpp
-          ${N3MAPPING_ROOT}/test/test_relocalization_candidate_evaluator.cpp
-          ${N3MAPPING_ROOT}/test/test_registration_search.cpp
+  SOURCES ${N3MAPPING_ROOT}/test/core/test_point_cloud_matcher.cpp
+          ${N3MAPPING_ROOT}/test/core/test_relocalization_candidate_evaluator.cpp
+          ${N3MAPPING_ROOT}/test/core/test_registration_search.cpp
   LIBRARIES n3mapping_core)
 n3mapping_add_core_test(test_localization_episode
-  SOURCES ${N3MAPPING_ROOT}/test/test_localization_episode.cpp
-          ${N3MAPPING_ROOT}/test/test_localization_recovery.cpp
+  SOURCES ${N3MAPPING_ROOT}/test/core/test_localization_episode.cpp
+          ${N3MAPPING_ROOT}/test/core/test_localization_recovery.cpp
   LIBRARIES n3mapping_core ${JSONCPP_LIBRARIES})
 n3mapping_add_core_test(test_realtime_output LIBRARIES n3mapping_core ${JSONCPP_LIBRARIES})
 n3mapping_add_core_test(test_world_localizing
-  SOURCES ${N3MAPPING_ROOT}/test/test_world_localizing.cpp
-          ${N3MAPPING_ROOT}/test/test_directional_reference.cpp
+  SOURCES ${N3MAPPING_ROOT}/test/core/test_world_localizing.cpp
+          ${N3MAPPING_ROOT}/test/core/test_directional_reference.cpp
   LIBRARIES n3mapping_core)
 n3mapping_add_core_test(test_joint_geometry LIBRARIES n3mapping_core ${JSONCPP_LIBRARIES})
 n3mapping_add_core_test(test_relocalizability_analyzer LIBRARIES n3mapping_core ${JSONCPP_LIBRARIES})
@@ -97,7 +96,11 @@ foreach(name test_localization_episode test_realtime_output test_joint_geometry 
 endforeach()
 
 if(N3MAPPING_BUILD_RESEARCH_TOOLS)
-  n3mapping_add_core_test(test_kitti360_reader LIBRARIES ${PCL_LIBRARIES})
-  n3mapping_add_core_test(test_kitti360_eval LIBRARIES n3mapping_core)
-  n3mapping_add_core_test(test_m2dgr_eval LIBRARIES n3mapping_core)
+  n3mapping_add_core_test(test_kitti360_reader SOURCES ${N3MAPPING_ROOT}/test/tools/test_kitti360_reader.cpp LIBRARIES ${PCL_LIBRARIES})
+  n3mapping_add_core_test(test_kitti360_eval SOURCES ${N3MAPPING_ROOT}/test/tools/test_kitti360_eval.cpp LIBRARIES n3mapping_core)
+  n3mapping_add_core_test(test_m2dgr_eval SOURCES ${N3MAPPING_ROOT}/test/tools/test_m2dgr_eval.cpp LIBRARIES n3mapping_core)
 endif()
+
+n3mapping_add_core_test(test_n3mapping_filter_nav_pbstream
+  SOURCES ${N3MAPPING_ROOT}/test/tools/test_n3mapping_filter_nav_pbstream.cpp
+  LIBRARIES n3mapping_core)

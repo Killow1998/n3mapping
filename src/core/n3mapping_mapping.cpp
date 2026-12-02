@@ -1,6 +1,6 @@
 #include "n3mapping/core/n3mapping_core.h"
 #include "n3mapping_session.h"
-#include "../causal_submap.h"
+#include "../mapping/causal_submap.h"
 #include "n3mapping/floor_attitude.h"
 #include <glog/logging.h>
 
