@@ -9,14 +9,12 @@ N3MappingNoeticNode::N3MappingNoeticNode()
   : nh_()
   , private_nh_("~")
 {
-    private_nh_.param("input_cloud_timeout_sec", input_cloud_timeout_sec_, 0.5);
+    loadNoeticPrivateParameter(private_nh_, "input_cloud_timeout_sec", input_cloud_timeout_sec_);
     std::string input_linear_velocity_frame = "child";
-    private_nh_.param("input_linear_velocity_frame",
-                      input_linear_velocity_frame, input_linear_velocity_frame);
+    loadNoeticPrivateParameter(private_nh_, "input_linear_velocity_frame", input_linear_velocity_frame);
     input_linear_velocity_frame_ =
         parseInputLinearVelocityFrame(input_linear_velocity_frame);
-    private_nh_.param("output_status_topic", output_status_topic_,
-                      std::string("/localization/status"));
+    loadNoeticPrivateParameter(private_nh_, "output_status_topic", output_status_topic_);
     private_nh_.param("product_profile_v1", product_profile_v1_,
                       product_profile_v1_);
     if (product_profile_v1_) {

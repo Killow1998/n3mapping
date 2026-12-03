@@ -19,6 +19,7 @@ struct OdometrySanityVerdict {
   double speed_mps = 0.0;
   double angular_rate_dps = 0.0;
   double timestamp = 0.0;
+  double first_violation_timestamp = 0.0;
 
   int consecutive = 0;
 };

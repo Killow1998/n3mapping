@@ -97,6 +97,7 @@ std::vector<WorldLocalizing::RelocHypothesis> WorldLocalizing::seedRelocalizatio
     LoopCandidate candidate;
     MatchResult match;
     VisibilityConsistencyResult visibility;
+    std::shared_ptr<const PreparedRelocTarget> registration_target;
     RegistrationObservability registration_observability;
     double selection_score = std::numeric_limits<double>::max();
   };
@@ -151,6 +152,7 @@ std::vector<WorldLocalizing::RelocHypothesis> WorldLocalizing::seedRelocalizatio
         mode.candidate = candidate;
         mode.match = selected_match;
         mode.visibility = evaluation.visibility;
+        mode.registration_target = evaluation.registration_target;
         if (reloc_debug_enabled) {
           mode.registration_observability = analyzeRegistrationObservability(
               selected_match,
@@ -271,6 +273,7 @@ std::vector<WorldLocalizing::RelocHypothesis> WorldLocalizing::seedRelocalizatio
     hyp.T_map_odom = bb.match.T_target_source * odom_pose.inverse();
     hyp.metric = bb.match.metric;
     hyp.last_registration_information = bb.match.information;
+    hyp.current_registration_target = bb.registration_target;
     hyp.cumulative_log_likelihood =
         computeRelocLogLikelihood(bb.candidate, bb.match);
     hyp.num_updates = 1;

@@ -28,7 +28,8 @@ def sha256_file(path: Path) -> str:
 
 class ProductRuntimeTest(unittest.TestCase):
     def make_node(
-        self, root: Path, *, commit: str = COMMIT, verified: bool = True
+        self, root: Path, *, commit: str = COMMIT, verified: bool = True,
+        ros_version: str = "2",
     ) -> Path:
         return build_fake_product_elf(
             root,
@@ -39,6 +40,7 @@ class ProductRuntimeTest(unittest.TestCase):
             ),
             runtime_node=True,
             verified=verified,
+            ros_version=ros_version,
         )
 
     def make_bundle(self, root: Path, identity: Path) -> Path:
@@ -123,14 +125,15 @@ class ProductRuntimeTest(unittest.TestCase):
                 'for key in ("OMP_WAIT_POLICY", "GOMP_SPINCOUNT")}))\n',
                 encoding="utf-8",
             )
-            node = build_fake_product_elf(
-                root, "n3mapping_node", commit=COMMIT,
-                product_profile_sha256=sha256_file(ROOT / "config" / "product_v1.yaml"),
-                runtime_node=True, delegate_script=child,
-            )
-            bundle = self.make_bundle(root, node)
             for ros_version, inherited, expected in (("2", None, "PASSIVE"), ("1", "ACTIVE", "ACTIVE")):
                 with self.subTest(ros_version=ros_version, inherited=inherited):
+                    wrapper_root = root / ros_version
+                    node = build_fake_product_elf(
+                        wrapper_root, "n3mapping_node", commit=COMMIT,
+                        product_profile_sha256=sha256_file(ROOT / "config" / "product_v1.yaml"),
+                        runtime_node=True, delegate_script=child, ros_version=ros_version,
+                    )
+                    bundle = self.make_bundle(wrapper_root, node)
                     environment = dict(os.environ, GOMP_SPINCOUNT="123")
                     environment.pop("OMP_WAIT_POLICY", None)
                     if inherited is not None:
@@ -203,7 +206,7 @@ class ProductRuntimeTest(unittest.TestCase):
     def test_ros1_private_parameter_override_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            node = self.make_node(root)
+            node = self.make_node(root, ros_version="1")
             bundle = self.make_bundle(root, node)
             completed = subprocess.run(
                 [
@@ -252,7 +255,7 @@ class ProductRuntimeTest(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(completed.returncode, 1)
-            self.assertIn("commit does not match", completed.stderr)
+            self.assertIn("node executable does not match Product Bundle identity", completed.stderr)
 
 
 if __name__ == "__main__":

@@ -20,10 +20,15 @@ bool N3MappingCore::startMapExtension(std::string* error) {
 
   if (mappingInputBlockReason(*extension_anchor_frame_) != core::MappingBlockReason::None)
     return reject("invalid_extension_anchor_input");
-  if (!restoreLocalizationKeyframeClouds())
+  std::map<int64_t, Keyframe::PointCloudT::Ptr> clouds;
+  if (!compact_localization_map_path_.empty() && !readLocalizationKeyframeClouds(clouds))
     return reject("map_extension_source_unavailable");
   if (!resuming.adoptCurrentLocalization(extension_anchor_frame_->source_frame_id))
     return reject("extension_anchor_unavailable");
+  if (!clouds.empty()) {
+    session_->keyframes.replaceKeyframeClouds(clouds);
+    compact_localization_map_path_.clear();
+  }
   pending_loop_anchor_odom_ = extension_anchor_frame_->T_world_lidar.translation();
   extension_anchor_frame_.reset();
   logEvent("map_extension_started", "reused_localization=true");
@@ -31,7 +36,8 @@ bool N3MappingCore::startMapExtension(std::string* error) {
 }
 
 core::BackendOutput
-N3MappingCore::processMapExtensionFrame(const core::LioFrame &frame) {
+N3MappingCore::processMapExtensionFrame(const core::LioFrame &input) {
+  const auto frame = sanitizedFrame(input);
   extension_anchor_frame_.reset();
   RelocResult tracking;
   using PerformanceClock = std::chrono::steady_clock;

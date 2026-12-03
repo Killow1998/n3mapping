@@ -53,6 +53,12 @@ void WorldLocalizing::appendTrackingRecovery(
   hyp.T_map_odom = match.T_target_source * odom_pose.inverse();
   hyp.metric = match.metric;
   hyp.last_registration_information = match.information;
+  auto registration_target = std::make_shared<PreparedRelocTarget>();
+  registration_target->registration_target =
+      std::make_shared<const PointCloudMatcher::PreparedTarget>(localization_atlas_->preparedTarget());
+  registration_target->visibility_target = localization_atlas_->globalMap();
+  registration_target->visibility_indices = crop;
+  hyp.current_registration_target = std::move(registration_target);
   hyp.cumulative_log_likelihood = computeTrackLogLikelihood(match, predicted);
   hyp.num_updates = hyp.converged_updates = hyp.visibility_updates = 1;
   hyp.visibility_consistency_sum = after.consistency_ratio;

@@ -26,6 +26,7 @@ struct RelocalizationCandidateEvaluation {
   MatchResult match;
   int64_t matched_keyframe_id = -1;
   VisibilityConsistencyResult visibility;
+  std::shared_ptr<const PreparedRelocTarget> registration_target;
 };
 
 class RelocalizationCandidateEvaluator {

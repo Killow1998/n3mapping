@@ -89,10 +89,37 @@ bool decodeProto(google::protobuf::io::ZeroCopyInputStream& input,
   return true;
 }
 
+bool readProtoFromStream(std::istream& stream, const PbstreamResourceLimits& limits,
+                         N3Map* map_proto, std::string* error) {
+  if (!map_proto) return setError(error, "null map proto output");
+  map_proto->Clear();
+  stream.seekg(0, std::ios::end);
+  const auto size = stream.tellg();
+  if (size < 0) return setError(error, "failed to determine pbstream size");
+  if (static_cast<uint64_t>(size) > limits.max_file_bytes)
+    return setError(error, "pbstream exceeds file size limit");
+  stream.seekg(0);
+  google::protobuf::io::IstreamInputStream input(&stream);
+  return decodeProto(input, limits, *map_proto, error);
+}
+
 }
 
 PbstreamResourceLimits defaultPbstreamResourceLimits() {
   return PbstreamResourceLimits{};
+}
+
+bool validateN3MapResourceLimits(const N3Map& map_proto, std::string* error) {
+  const auto limits = defaultPbstreamResourceLimits();
+  if (!validateResourceCounts(map_proto, limits, error)) return false;
+  if (map_proto.ByteSizeLong() > limits.max_file_bytes)
+    return setError(error, "pbstream exceeds file size limit");
+  return true;
+}
+
+bool readN3MapProtoFromStream(std::istream& stream, N3Map* map_proto,
+                             std::string* error) {
+  return readProtoFromStream(stream, defaultPbstreamResourceLimits(), map_proto, error);
 }
 
 bool decodeN3MapProto(std::string_view bytes, N3Map* map_proto, std::string* error) {
@@ -131,11 +158,6 @@ bool readN3MapProtoFromFile(const std::string &filepath,
   if (!std::filesystem::is_regular_file(status))
     return setError(error, "pbstream is not a regular file");
 
-  const auto file_size = std::filesystem::file_size(filepath, ec);
-  if (ec)
-    return setError(error, "failed to stat pbstream");
-  if (file_size > limits.max_file_bytes)
-    return setError(error, "pbstream exceeds file size limit");
   if (limits.max_file_bytes >
       static_cast<uint64_t>(std::numeric_limits<int>::max())) {
     return setError(error, "pbstream byte limit exceeds protobuf API limit");
@@ -145,8 +167,7 @@ bool readN3MapProtoFromFile(const std::string &filepath,
   if (!ifs.is_open())
     return setError(error, "failed to open pbstream");
 
-  google::protobuf::io::IstreamInputStream zero_copy_input(&ifs);
-  return decodeProto(zero_copy_input, limits, *map_proto, error);
+  return readProtoFromStream(ifs, limits, map_proto, error);
 }
 
 }

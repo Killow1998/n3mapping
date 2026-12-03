@@ -7,6 +7,7 @@
 #include <glog/logging.h>
 
 #include "n3mapping/core/n3mapping_core.h"
+#include "../../src/map_io/map_publication_lock.h"
 #include "n3mapping/localization_atlas.h"
 #include "n3mapping/point_cloud_matcher.h"
 
@@ -74,6 +75,11 @@ int main(int argc, char **argv) {
   if (!std::filesystem::is_regular_file(options.map_path)) {
     std::cerr << "Map does not exist: " << options.map_path << "\n";
     return 2;
+  }
+  const n3mapping::MapPublicationLock publication(options.map_path, LOCK_SH);
+  if (!publication) {
+    std::cerr << "Cannot open map snapshot: " << options.map_path << "\n";
+    return 1;
   }
 
   n3mapping::Config config;

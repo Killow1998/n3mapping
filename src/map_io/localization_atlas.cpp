@@ -24,6 +24,7 @@
 
 #include <openssl/evp.h>
 #include <ext/stdio_filebuf.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "n3mapping/pcl_compat.h"
@@ -98,6 +99,12 @@ std::string LocalizationAtlas::fileSha256(const std::string& path, std::string* 
         setError(error, "cannot open file for SHA-256: " + path);
         return {};
     }
+    return streamSha256(input, error);
+}
+
+std::string LocalizationAtlas::streamSha256(std::istream& input, std::string* error) {
+    input.clear();
+    input.seekg(0);
     EVP_MD_CTX* context = EVP_MD_CTX_new();
     if (!context || EVP_DigestInit_ex(context, EVP_sha256(), nullptr) != 1) {
         if (context) EVP_MD_CTX_free(context);
@@ -180,6 +187,16 @@ bool LocalizationAtlas::prepare(const std::vector<Keyframe::Ptr>& keyframes,
         return false;
     }
 
+    if (config_.reloc_free_space_enable && config_.reloc_free_space_map_pcd.empty()) {
+        const auto grid_start = Clock::now();
+        std::vector<Eigen::Vector3d> origins;
+        origins.reserve(keyframes.size());
+        for (const auto& frame : keyframes)
+            if (frame && frame->isValid()) origins.push_back(frame->pose_optimized.translation());
+        free_space_grid_.build(*global_map_, origins, config_.reloc_free_space_resolution,
+            config_.reloc_free_space_max_ray_length, config_.reloc_free_space_occupied_min_points);
+        local_stats.free_space_prepare_ms = elapsedMs(grid_start);
+    }
     config_sha256_ = configSha256(config_);
     loaded_ = true;
     if (stats) *stats = local_stats;
@@ -210,7 +227,8 @@ FreeSpaceGrid LocalizationAtlas::takeFreeSpaceGrid() {
 bool LocalizationAtlas::compileAndSave(
     const std::string& map_path, const std::vector<Keyframe::Ptr>& keyframes,
     const std::string& atlas_path, bool overwrite,
-    LocalizationAtlasStats* stats, std::string* error) {
+    LocalizationAtlasStats* stats, std::string* error,
+    const std::string& expected_map_sha256) {
     clear();
     if (keyframes.empty()) {
         setError(error, "cannot compile atlas without keyframes");
@@ -221,6 +239,10 @@ bool LocalizationAtlas::compileAndSave(
         return false;
     }
     std::error_code ec;
+    if (std::filesystem::equivalent(map_path, atlas_path, ec)) {
+        setError(error, "atlas output matches the input map");
+        return false;
+    }
     if (!overwrite && std::filesystem::exists(atlas_path, ec)) {
         setError(error, "atlas output already exists");
         return false;
@@ -229,6 +251,10 @@ bool LocalizationAtlas::compileAndSave(
     LocalizationAtlasStats local_stats;
     auto map_sha256 = fileSha256(map_path, error);
     if (map_sha256.empty()) return false;
+    if (!expected_map_sha256.empty() && map_sha256 != expected_map_sha256) {
+        setError(error, "source map changed before atlas compilation");
+        return false;
+    }
     if (!prepare(keyframes, &local_stats)) {
         setError(error, "failed to prepare global atlas target");
         return false;
@@ -260,17 +286,8 @@ bool LocalizationAtlas::compileAndSave(
         return false;
     local_stats.descriptor_prepare_ms = elapsedMs(descriptor_start);
 
-    if (config_.reloc_free_space_enable && config_.reloc_free_space_map_pcd.empty()) {
-        const auto grid_start = Clock::now();
+    if (config_.reloc_free_space_enable && config_.reloc_free_space_map_pcd.empty())
         data.set_free_space_config(freeSpaceConfig(config_));
-        std::vector<Eigen::Vector3d> origins;
-        origins.reserve(keyframes.size());
-        for (const auto& frame : keyframes)
-            if (frame && frame->isValid()) origins.push_back(frame->pose_optimized.translation());
-        free_space_grid_.build(*global_map_, origins, config_.reloc_free_space_resolution,
-            config_.reloc_free_space_max_ray_length, config_.reloc_free_space_occupied_min_points);
-        local_stats.free_space_prepare_ms = elapsedMs(grid_start);
-    }
 
     const auto start = Clock::now();
     const std::filesystem::path output(atlas_path);
@@ -294,6 +311,14 @@ bool LocalizationAtlas::compileAndSave(
     } temporary{std::move(temporary_name)};
     {
         __gnu_cxx::stdio_filebuf<char> buffer(temporary_fd, std::ios::out | std::ios::binary);
+        struct stat source_mode {};
+        const bool replacing = overwrite && ::stat(output.c_str(), &source_mode) == 0;
+        if ((!replacing && ::stat(map_path.c_str(), &source_mode) != 0) ||
+            ::fchmod(temporary_fd, replacing ? (source_mode.st_mode & 0666)
+                                            : ((source_mode.st_mode & 0444) | 0200)) != 0) {
+            setError(error, "failed to set atlas output permissions");
+            return false;
+        }
         std::ostream stream(&buffer);
         const bool written = atlas_codec::writeAtlas(
             stream, data, *global_map_, prepared_target_, free_space_grid_, error);

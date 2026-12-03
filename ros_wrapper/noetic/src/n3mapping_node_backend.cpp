@@ -10,6 +10,8 @@ namespace n3mapping {
 void N3MappingNoeticNode::syncCallback(const sensor_msgs::PointCloud2ConstPtr& cloud_msg,
                   const nav_msgs::OdometryConstPtr& odom_msg)
 {
+    if (!core::isBodyFrameCloud(cloud_msg->header.frame_id, odom_msg->child_frame_id, config_.body_frame))
+        return;
     if (run_mode_ == CoreRunMode::LOCALIZATION) {
         pending_localization_frame_.submit(
             static_cast<int64_t>(cloud_msg->header.stamp.toNSec()),
@@ -147,7 +149,8 @@ void N3MappingNoeticNode::processSynchronizedFrame(const sensor_msgs::PointCloud
 
 void N3MappingNoeticNode::denseOdomCallback(const nav_msgs::OdometryConstPtr& odom_msg)
 {
-    if (!core_ || run_mode_ != CoreRunMode::MAPPING) {
+    if (!core_ || run_mode_ != CoreRunMode::MAPPING ||
+        odom_msg->child_frame_id != config_.body_frame) {
         return;
     }
 

@@ -22,7 +22,8 @@ Provide [GTSAM](https://github.com/borglab/gtsam/tree/4.1.1) and
 [small_gicp](https://github.com/koide3/small_gicp) through your dependency workspace
 or CMake prefix.
 GTSAM 4.1.1 is used by the existing build profiles; build it with
-`GTSAM_USE_SYSTEM_EIGEN=ON` so it uses the same Eigen as PCL. For dependencies
+`GTSAM_USE_SYSTEM_EIGEN=ON` and `GTSAM_BUILD_WITH_MARCH_NATIVE=OFF` to use the
+same Eigen as PCL and avoid exporting `-march=native` to N3Mapping. For dependencies
 without a ROS environment hook, set `CMAKE_PREFIX_PATH` and `LD_LIBRARY_PATH`
 to their install prefix and its `lib` directory. Unpatched GTSAM 4.1.1 uses serial graph elimination.
 
@@ -35,6 +36,25 @@ git clone https://github.com/Killow1998/n3mapping.git
 ```
 
 When updating an existing checkout from the top-level `humble/` or `noetic/` layout, select the adapter again and use a fresh CMake build directory for that package. Copy any map paths previously set in `config/localization.yaml` or `config/map_extension.yaml` to `config/n3mapping.yaml`. For different maps per session, use separate parameter files with the node.
+
+For site-specific YAML created before the ScanContext cleanup, carry over the
+settings under their current names on both Humble and Noetic.
+
+| Previous key | Current key |
+| --- | --- |
+| `sc_dist_threshold` | `heading_dist_threshold` |
+| `sc_num_candidates` | `heading_num_candidates` |
+| `sc_max_radius` | `heading_max_radius` |
+| `sc_num_rings` | `heading_num_rings` |
+| `sc_num_sectors` | `heading_num_sectors` |
+| `reloc_sc_dist_threshold` | `reloc_heading_dist_threshold` |
+| `sc_aux_weight` | `heading_aux_weight` |
+| `sc_aux_veto_enabled` | `heading_aux_veto_enabled` |
+| `sc_aux_veto_threshold` | `heading_aux_veto_threshold` |
+| `rhpd_use_sc_yaw` | `rhpd_use_heading_yaw` |
+
+Remove the retired settings `sc_num_exclude_recent`, `reloc_target_mode`,
+`rhpd_v2_enable`, `rhpd_v3_enable`, `rhpd_part_a_scale`, and `rhpd_aux_scale`.
 
 Select the adapter before running `rosdep`, so only the intended package is
 visible. The selection script creates local ignore markers.
@@ -105,7 +125,7 @@ export CCACHE_DIR="$PWD/build/ccache" CCACHE_TEMPDIR="$PWD/build/ccache/tmp"
 mkdir -p "$CCACHE_TEMPDIR"
 N3M_BUILD_TYPE=RelWithDebInfo
 N3M_PROFILE="n3mapping-noetic-$N3M_BUILD_TYPE"
-catkin config --init --profile "$N3M_PROFILE" \
+catkin config --init --install --profile "$N3M_PROFILE" \
   --build-space "build/$N3M_PROFILE" --devel-space "devel/$N3M_PROFILE" \
   --install-space "install/$N3M_PROFILE" --log-space "log/$N3M_PROFILE" \
   --cmake-args -DCMAKE_BUILD_TYPE="$N3M_BUILD_TYPE" \
@@ -114,7 +134,7 @@ catkin config --init --profile "$N3M_PROFILE" \
   -DN3MAPPING_BUILD_RESEARCH_TOOLS=OFF -DN3MAPPING_PRODUCT_COMMIT=
 catkin build --profile "$N3M_PROFILE" n3mapping --no-status -j4 -p1
 
-source "devel/$N3M_PROFILE/setup.bash"
+source "install/$N3M_PROFILE/setup.bash"
 ```
 
 Use a separate `Release` profile for

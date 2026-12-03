@@ -1,4 +1,5 @@
 #pragma once
+#include <iosfwd>
 #include <string_view>
 
 #include <cstddef>
@@ -54,7 +55,8 @@ public:
                         const std::string& atlas_path,
                         bool overwrite,
                         LocalizationAtlasStats* stats = nullptr,
-                        std::string* error = nullptr);
+                        std::string* error = nullptr,
+                        const std::string& expected_map_sha256 = {});
     bool load(const std::string& map_path,
               const std::string& atlas_path,
               LocalizationAtlasStats* stats = nullptr,
@@ -91,6 +93,7 @@ public:
                                           const SpatialPointBlocks* blocks = nullptr);
     static std::string defaultAtlasPath(const std::string& map_path);
     static std::string fileSha256(const std::string& path, std::string* error = nullptr);
+    static std::string streamSha256(std::istream& input, std::string* error);
     static std::string sha256(std::string_view bytes);
     bool loadForMapSha256(const std::string& map_sha256, const std::string& atlas_path,
                           LocalizationAtlasStats* stats, std::string* error,

@@ -1,4 +1,5 @@
 #pragma once
+#include <iosfwd>
 #include <string_view>
 
 #include <cstdint>
@@ -109,6 +110,9 @@ Eigen::Isometry3d poseFromProto(const Pose3D& proto);
 PbstreamMetadata extractPbstreamMetadata(const MapMetadata& proto);
 PbstreamResourceLimits defaultPbstreamResourceLimits();
 
+bool validateN3MapResourceLimits(const N3Map& map_proto, std::string* error);
+bool readN3MapProtoFromStream(std::istream& stream, N3Map* map_proto,
+                              std::string* error);
 bool readN3MapProtoFromFile(const std::string& filepath,
                             N3Map* map_proto,
                             std::string* error);

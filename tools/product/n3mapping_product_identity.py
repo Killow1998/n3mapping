@@ -104,7 +104,12 @@ def require_runtime_node_identity(identity: dict[str, Any]) -> None:
         )
 
 
-def read_product_build_identity(executable: Path) -> dict[str, Any]:
+def read_product_build_identity(
+    executable: Path,
+    *,
+    expected_sha256: str | None = None,
+    expected_libraries: dict[str, str] | None = None,
+) -> dict[str, Any]:
     if executable.is_symlink():
         raise ProductIdentityError(
             f"identity executable must not be a symlink: {executable}"
@@ -116,6 +121,16 @@ def read_product_build_identity(executable: Path) -> dict[str, Any]:
     ):
         raise ProductIdentityError(
             f"identity executable is not a non-empty regular file: {resolved}"
+        )
+    executable_sha256 = sha256_file(resolved)
+    if expected_sha256 is not None and executable_sha256 != expected_sha256:
+        raise ProductIdentityError(
+            "node executable does not match Product Bundle identity"
+        )
+    libraries = linked_product_library_hashes(resolved)
+    if expected_libraries is not None and libraries != expected_libraries:
+        raise ProductIdentityError(
+            "node linked product libraries do not match Product Bundle identity"
         )
     command = [
         *command_for_executable(resolved),
@@ -173,8 +188,6 @@ def read_product_build_identity(executable: Path) -> dict[str, Any]:
             "Product V1 profile SHA-256 is invalid"
         )
     identity["executable"] = str(resolved)
-    identity["executable_sha256"] = sha256_file(resolved)
-    identity["linked_product_libraries"] = linked_product_library_hashes(
-        resolved
-    )
+    identity["executable_sha256"] = executable_sha256
+    identity["linked_product_libraries"] = libraries
     return identity

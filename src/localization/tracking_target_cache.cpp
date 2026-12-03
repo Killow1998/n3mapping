@@ -34,7 +34,8 @@ bool TrackingTargetCache::usable(const PointCloudMatcher::PreparedTarget &target
 }
 
 TrackingTargetCache::TargetResult
-TrackingTargetCache::acquireLocal(int64_t anchor_id, int submap_range) {
+TrackingTargetCache::acquireLocal(int64_t anchor_id, int submap_range,
+    const std::function<PointCloudT::Ptr()>& compact_cloud) {
   TargetResult result;
   const std::size_t max_bytes = static_cast<std::size_t>(
       std::max(0, config_.localization_tracking_target_cache_max_bytes));
@@ -74,7 +75,8 @@ TrackingTargetCache::acquireLocal(int64_t anchor_id, int submap_range) {
   }
 
   const auto build_started = Clock::now();
-  const auto submap = keyframe_manager_.buildLocalSubmap(anchor_id, submap_range);
+  auto submap = keyframe_manager_.buildLocalSubmap(anchor_id, submap_range);
+  if ((!submap || submap->empty()) && compact_cloud) submap = compact_cloud();
   result.submap_points = submap ? submap->size() : 0;
   result.submap_build_ms = elapsedMs(build_started);
   const auto prepare_started = Clock::now();

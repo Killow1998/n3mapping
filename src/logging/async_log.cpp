@@ -181,6 +181,7 @@ AsyncLog::AsyncLog(LogOptions options) : impl_(new Impl(std::move(options))) {}
 AsyncLog::~AsyncLog() { stop(); }
 AsyncLog& AsyncLog::instance() { static AsyncLog log(LogOptions::fromEnvironment()); return log; }
 const std::string& AsyncLog::directory() const { return impl_->options.directory; }
+std::size_t AsyncLog::maxRecordBytes() const { return impl_->options.record_bytes; }
 bool AsyncLog::append(const std::string& path, std::string line, bool critical) {
   auto& p = *impl_;
   auto reject = [&] { ++p.dropped; if (critical) ++p.dropped_critical; return false; };

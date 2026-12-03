@@ -1,5 +1,6 @@
 #pragma once
 
+#include <iosfwd>
 #include <string>
 #include <vector>
 #include <memory>
@@ -106,7 +107,8 @@ public:
                  std::vector<core::DenseTrajectoryPose>* dense_optimized_trajectory,
                  core::DenseTrajectoryMetadata* dense_trajectory_metadata,
                  const PbstreamLoadOptions& options,
-                 SubmapBuilder* submap_builder);
+                 SubmapBuilder* submap_builder,
+                 std::istream* snapshot = nullptr);
 
     static bool saveGlobalMap(const std::string& filepath,
                               const pcl::PointCloud<pcl::PointXYZI>& cloud);

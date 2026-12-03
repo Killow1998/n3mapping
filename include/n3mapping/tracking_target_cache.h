@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -46,7 +47,8 @@ public:
   TrackingTargetCache(const Config &config, KeyframeManager &keyframe_manager,
                       PointCloudMatcher &matcher);
 
-  TargetResult acquireLocal(int64_t anchor_id, int submap_range);
+  TargetResult acquireLocal(int64_t anchor_id, int submap_range,
+      const std::function<PointCloudT::Ptr()>& compact_cloud = {});
   TargetResult acquireLoaded(int64_t anchor_id);
   PointCloudT::Ptr loadedVisibilityTarget(const Eigen::Vector3d &center);
 

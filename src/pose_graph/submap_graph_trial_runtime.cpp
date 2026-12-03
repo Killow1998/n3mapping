@@ -1,10 +1,12 @@
 #include "n3mapping/async_log.h"
 #include "n3mapping/submap_graph_trial_runtime.h"
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <iomanip>
 #include <sstream>
+#include <unistd.h>
 
 #include <Eigen/Geometry>
 
@@ -124,7 +126,7 @@ void appendComparisonStats(
                  stats.max_rotation_error_rad);
 }
 
-std::string serializeRecord(
+std::string serializeSummary(
     const SubmapGraphSnapshot& snapshot,
     const Config& config,
     const std::string& runtime_source,
@@ -220,52 +222,82 @@ std::string serializeRecord(
     appendComparisonStats(output, &first, "optimized_keyframe_reference",
                           trial.optimized_keyframe_comparison);
 
-    comma(output, &first);
-    output << "\"nodes\":[";
-    for (std::size_t index = 0; index < trial.nodes.size(); ++index) {
-        if (index > 0) output << ',';
-        const auto& node = trial.nodes[index];
-        output << "{\"submap_id\":" << node.submap_id
-               << ",\"gauge_anchor\":"
-               << (node.gauge_anchor ? "true" : "false") << ',';
-        appendPose(output, "initial_pose", node.initial_pose);
-        output << ',';
-        appendPose(output, "optimized_pose", node.optimized_pose);
-        output << ",\"translation_delta_m\":";
-        appendFiniteNumber(output, node.translation_delta_m);
-        output << ",\"rotation_delta_rad\":";
-        appendFiniteNumber(output, node.rotation_delta_rad);
-        output << '}';
-    }
-    output << "],\"keyframes\":[";
-    for (std::size_t index = 0; index < trial.keyframes.size(); ++index) {
-        if (index > 0) output << ',';
-        const auto& keyframe = trial.keyframes[index];
-        output << "{\"keyframe_id\":" << keyframe.keyframe_id
-               << ",\"submap_id\":" << keyframe.submap_id << ',';
-        appendPose(output, "reference_pose", keyframe.reference_pose);
-        output << ',';
-        appendPose(output, "initial_shadow_pose",
-                   keyframe.initial_shadow_pose);
-        output << ',';
-        appendPose(output, "optimized_shadow_pose",
-                   keyframe.optimized_shadow_pose);
-        output << ",\"initial_translation_error_m\":";
-        appendFiniteNumber(output, keyframe.initial_translation_error_m);
-        output << ",\"initial_rotation_error_rad\":";
-        appendFiniteNumber(output, keyframe.initial_rotation_error_rad);
-        output << ",\"optimized_translation_error_m\":";
-        appendFiniteNumber(output, keyframe.optimized_translation_error_m);
-        output << ",\"optimized_rotation_error_rad\":";
-        appendFiniteNumber(output, keyframe.optimized_rotation_error_rad);
-        output << '}';
-    }
-    output << "]}";
     return output.str();
 }
 
-bool appendLine(const std::string& path, const std::string& line) {
-  return appendLogLine(path, line);
+std::string serializeDetail(const SubmapGraphTrialNodeResult& node) {
+    std::ostringstream output;
+    output << "{\"submap_id\":" << node.submap_id
+           << ",\"gauge_anchor\":" << (node.gauge_anchor ? "true" : "false") << ',';
+    appendPose(output, "initial_pose", node.initial_pose);
+    output << ',';
+    appendPose(output, "optimized_pose", node.optimized_pose);
+    output << ",\"translation_delta_m\":";
+    appendFiniteNumber(output, node.translation_delta_m);
+    output << ",\"rotation_delta_rad\":";
+    appendFiniteNumber(output, node.rotation_delta_rad);
+    output << '}';
+    return output.str();
+}
+
+std::string serializeDetail(const SubmapGraphTrialKeyframeResult& keyframe) {
+    std::ostringstream output;
+    output << "{\"keyframe_id\":" << keyframe.keyframe_id
+           << ",\"submap_id\":" << keyframe.submap_id << ',';
+    appendPose(output, "reference_pose", keyframe.reference_pose);
+    output << ',';
+    appendPose(output, "initial_shadow_pose", keyframe.initial_shadow_pose);
+    output << ',';
+    appendPose(output, "optimized_shadow_pose", keyframe.optimized_shadow_pose);
+    output << ",\"initial_translation_error_m\":";
+    appendFiniteNumber(output, keyframe.initial_translation_error_m);
+    output << ",\"initial_rotation_error_rad\":";
+    appendFiniteNumber(output, keyframe.initial_rotation_error_rad);
+    output << ",\"optimized_translation_error_m\":";
+    appendFiniteNumber(output, keyframe.optimized_translation_error_m);
+    output << ",\"optimized_rotation_error_rad\":";
+    appendFiniteNumber(output, keyframe.optimized_rotation_error_rad);
+    output << '}';
+    return output.str();
+}
+
+template<typename Detail>
+bool appendInlineDetails(std::string& record, const char* field,
+                         const std::vector<Detail>& details, std::size_t max_bytes) {
+    record += std::string(",\"") + field + "\":[";
+    bool first = true;
+    for (const auto& detail : details) {
+        const auto row = serializeDetail(detail);
+        if (record.size() + row.size() + 4 > max_bytes) return false;
+        if (!first) record += ',';
+        first = false;
+        record += row;
+    }
+    record += ']';
+    return record.size() + 2 <= max_bytes;
+}
+
+template<typename Detail>
+bool enqueueDetails(AsyncLog& log, const std::string& path,
+                    const std::string& checkpoint_id, const char* kind,
+                    const std::vector<Detail>& details) {
+    const auto prefix = std::string("{\"schema\":\"n3mapping_submap_graph_trial_v1\",") +
+        "\"record_type\":\"detail\",\"checkpoint_id\":\"" + checkpoint_id +
+        "\",\"kind\":\"" + kind + "\",\"offset\":";
+    std::size_t offset = 0;
+    while (offset < details.size()) {
+        auto line = prefix + std::to_string(offset) + ",\"rows\":[";
+        auto next = offset;
+        for (; next < details.size(); ++next) {
+            const auto row = serializeDetail(details[next]);
+            if (line.size() + row.size() + 4 > log.maxRecordBytes()) break;
+            if (next != offset) line += ',';
+            line += row;
+        }
+        if (next == offset || !log.append(path, line + "]}")) return false;
+        offset = next;
+    }
+    return true;
 }
 
 }
@@ -297,10 +329,23 @@ SubmapGraphTrialRuntimeResult runSubmapGraphTrialCheckpoint(
     result.output_path = resolveSubmapGraphTrialPath(config);
     result.diagnostics = evaluateSubmapGraphOptimizationTrial(
         snapshot, config);
-    result.log_enqueued = appendLine(
-        result.output_path,
-        serializeRecord(snapshot, config, runtime_source, context,
-                        result.diagnostics));
+    auto& log = AsyncLog::instance();
+    const auto& diagnostics = result.diagnostics;
+    const auto summary = serializeSummary(snapshot, config, runtime_source, context, diagnostics);
+    auto inline_record = summary;
+    if (appendInlineDetails(inline_record, "nodes", diagnostics.nodes, log.maxRecordBytes()) &&
+        appendInlineDetails(inline_record, "keyframes", diagnostics.keyframes, log.maxRecordBytes())) {
+        result.log_enqueued = log.append(result.output_path, inline_record + '}');
+    } else {
+        const auto now = std::chrono::system_clock::now().time_since_epoch().count();
+        const auto id = std::to_string(::getpid()) + "-" + std::to_string(now);
+        const auto record = summary + ",\"checkpoint_id\":\"" + id +
+            "\",\"node_detail_count\":" + std::to_string(diagnostics.nodes.size()) +
+            ",\"keyframe_detail_count\":" + std::to_string(diagnostics.keyframes.size()) + '}';
+        result.log_enqueued = log.append(result.output_path, record, true) &&
+            enqueueDetails(log, result.output_path, id, "nodes", diagnostics.nodes) &&
+            enqueueDetails(log, result.output_path, id, "keyframes", diagnostics.keyframes);
+    }
     return result;
 }
 

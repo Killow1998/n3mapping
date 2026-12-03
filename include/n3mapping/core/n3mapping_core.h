@@ -65,6 +65,7 @@ class N3MappingCore {
         const Eigen::Isometry3d& oracle_pose);
 
     Keyframe::Ptr getKeyframe(int64_t id) const;
+    core::LioFrame::PointCloud::ConstPtr keyframeCloudInMap(int64_t id) const;
     std::vector<Keyframe::Ptr> getAllKeyframes() const;
     KeyframeMapRevision mapRevision() const;
     std::map<int64_t, Eigen::Isometry3d> getOptimizedPoses() const;
@@ -76,9 +77,11 @@ class N3MappingCore {
 
   private:
     void addKeyframeDescriptors(int64_t keyframe_id, const core::LioFrame::PointCloud::Ptr& cloud);
-    bool restoreLocalizationKeyframeClouds();
+    bool readLocalizationKeyframeClouds(
+        std::map<int64_t, Keyframe::PointCloudT::Ptr>& clouds) const;
     std::string compact_localization_map_path_;
     using PointCloud = core::LioFrame::PointCloud;
+    static core::LioFrame sanitizedFrame(const core::LioFrame& input);
     std::vector<DetectedLoopQuery> detectPendingLoopCandidates(CoreLoopClosureResult& result);
     void publishLoopOutcome(const LoopClosureOutcome& outcome);
     CoreLoopClosureResult advanceAsyncLoopClosures(bool wait);

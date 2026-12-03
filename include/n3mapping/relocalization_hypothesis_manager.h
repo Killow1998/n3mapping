@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <vector>
 
 #include <Eigen/Geometry>
@@ -11,6 +12,8 @@
 #include "n3mapping/point_cloud_matcher.h"
 
 namespace n3mapping {
+
+struct PreparedRelocTarget;
 
 struct RelocalizationHypothesis {
 
@@ -42,6 +45,7 @@ struct RelocalizationHypothesis {
   double last_inlier_ratio = 0.0;
   double last_fitness = 0.0;
   RegistrationObservability last_registration_observability;
+  std::shared_ptr<const PreparedRelocTarget> current_registration_target;
 };
 
 struct WinnerStability {

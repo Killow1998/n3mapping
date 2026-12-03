@@ -406,6 +406,11 @@ bool MapSerializer::saveMap(const std::string& filepath,
         writeSharedPlanes(optimizer.sharedPlanes(), map_proto);
         if (optimizer.getNumNodes() > 0)
             poseToProto(optimizer.gaugePrior(), map_proto.mutable_graph_gauge_prior());
+        std::string error;
+        if (!validateN3MapResourceLimits(map_proto, &error)) {
+            LOG(ERROR) << "[MapSerializer] Reject map save: " << error;
+            return false;
+        }
         return atomicWriteProto(filepath, map_proto);
     } catch (...) { return false; }
 }

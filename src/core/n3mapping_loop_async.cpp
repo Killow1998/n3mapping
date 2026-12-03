@@ -164,15 +164,14 @@ CoreLoopClosureResult N3MappingCore::advanceAsyncLoopClosures(bool wait) {
         summary.max_pose_update_translation = summary.max_pose_update_rotation = 0;
         loop_diagnostics::accumulatePoseUpdateStats(before, after, summary);
         session_->optimizer.swapWith(*job.graph);
+        if (map_loaded_) {
+          const auto latest = session_->keyframes.getLatestKeyframe();
+          if (latest && !latest->is_from_loaded_map)
+            session_->localizer.rebaseMapToOdomTransform(
+                after.at(latest->id) * before.at(latest->id).inverse());
+        }
       }
       publishLoopOutcome(job.outcome);
-      if (map_loaded_ && job.outcome.summary.optimized) {
-        const auto latest = session_->keyframes.getLatestKeyframe();
-        if (latest && !latest->is_from_loaded_map &&
-            latest->pose_optimized.matrix().allFinite() && latest->pose_odom.matrix().allFinite())
-          session_->localizer.setMapToOdomTransform(
-              latest->pose_optimized * latest->pose_odom.inverse());
-      }
       result = std::move(job.outcome.summary);
       result.detected_candidate_count = detected;
       result.queued_keyframe_count = queued;

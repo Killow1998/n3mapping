@@ -182,12 +182,8 @@ bool parseArgs(int argc, char** argv, Options* options) {
             ? std::filesystem::current_path()
             : output.parent_path()).string();
     }
-    try {
-        if (std::filesystem::absolute(options->input_pbstream) ==
-            std::filesystem::absolute(options->output_pbstream)) {
-            return false;
-        }
-    } catch (...) {
+    std::error_code error;
+    if (std::filesystem::equivalent(options->input_pbstream, options->output_pbstream, error)) {
         return false;
     }
 

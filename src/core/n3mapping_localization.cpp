@@ -4,7 +4,8 @@
 namespace n3mapping {
 
 core::BackendOutput
-N3MappingCore::processLocalizationFrame(const core::LioFrame &frame) {
+N3MappingCore::processLocalizationFrame(const core::LioFrame &input) {
+  const auto frame = sanitizedFrame(input);
   extension_anchor_frame_.reset();
   if (!map_loaded_) {
     auto output = makeOutput(false, frame.T_world_lidar, frame.undistorted_cloud);

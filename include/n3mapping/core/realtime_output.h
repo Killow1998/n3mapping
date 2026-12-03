@@ -16,6 +16,12 @@
 
 namespace n3mapping::core {
 
+inline bool isBodyFrameCloud(const std::string& cloud_frame,
+                             const std::string& odom_child_frame,
+                             const std::string& body_frame) {
+  return cloud_frame == odom_child_frame && odom_child_frame == body_frame;
+}
+
 struct OdometrySource {
   int64_t stamp_nsec = 0;
   std::string source_frame;

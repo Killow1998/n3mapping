@@ -116,6 +116,7 @@ RelocalizationCandidateEvaluator::evaluate(
   if (!prepared_target.valid()) {
     return evaluations;
   }
+  const auto registration_target = std::make_shared<const PreparedRelocTarget>(prepared_target);
   const auto &target = prepared_target.visibility_target;
 
   const auto yaw_hypotheses = buildRelocalizationYawHypotheses(candidate, config_);
@@ -277,6 +278,7 @@ RelocalizationCandidateEvaluator::evaluate(
     evaluation.match = std::move(match);
     evaluation.matched_keyframe_id = candidate.match_id;
     evaluation.visibility = selected_visibility;
+    evaluation.registration_target = registration_target;
     seed_evaluations[index] = std::move(evaluation);
   };
 

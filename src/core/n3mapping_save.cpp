@@ -2,6 +2,7 @@
 #include "n3mapping/core/n3mapping_core.h"
 #include "n3mapping/global_map_cache.h"
 #include "n3mapping_session.h"
+#include "../map_io/map_publication_lock.h"
 #include "../mapping/continuation_cleaning.h"
 #include <algorithm>
 #include <chrono>
@@ -76,7 +77,7 @@ bool N3MappingCore::saveMap(const std::string &map_path,
       }
       if (frame->is_from_loaded_map) loaded_keyframes.push_back(frame);
     }
-    if (config_.loop_geometry_enable && !session_->optimizer.sharedPlanes().empty()) {
+    if (!session_->optimizer.sharedPlanes().empty()) {
       refreshed_graph = session_->optimizer.cloneCommitted();
       GeometryOptimizationStats stats;
       const auto planes = buildSharedPlanes(keyframes, stats);
@@ -106,16 +107,17 @@ bool N3MappingCore::saveMap(const std::string &map_path,
   };
 
   SaveDirectory stage;
-  if (with_atlas) {
-    auto parent = std::filesystem::path(map_path).parent_path();
-    if (parent.empty()) parent = ".";
-    const auto name = (parent / ".n3map-save-XXXXXX").string();
-    std::vector<char> buffer(name.begin(), name.end());
-    buffer.push_back('\0');
-    if (!mkdtemp(buffer.data())) return false;
-    stage.path = buffer.data();
+  auto parent = std::filesystem::path(map_path).parent_path();
+  if (parent.empty()) parent = ".";
+  std::error_code stage_error;
+  if (!with_atlas) {
+    std::filesystem::create_directories(parent, stage_error);
+    if (stage_error) return false;
   }
-  const std::string pending = with_atlas ? (stage.path / "map").string() : map_path;
+  std::string stage_name = (parent / ".n3map-save-XXXXXX").string();
+  if (!mkdtemp(stage_name.data())) return false;
+  stage.path = stage_name;
+  const auto pending = (stage.path / "map").string();
   {
     LogOperation serialize("map_save_serialize", map_path);
     if (!session_->serializer.saveMap(
@@ -126,6 +128,15 @@ bool N3MappingCore::saveMap(const std::string &map_path,
     serialize.succeed();
   }
   if (!with_atlas) {
+    {
+      const MapPublicationLock publication(map_path, LOCK_EX);
+      if (!publication) return false;
+      std::filesystem::rename(pending, map_path, stage_error);
+      if (stage_error) {
+        LOG(ERROR) << "Map publication failed: " << stage_error.message();
+        return false;
+      }
+    }
     if (saved_cloud)
       *saved_cloud = GlobalMapCache::build(keyframes, config_.save_global_map_voxel_size);
     commit_cleaning();
@@ -148,20 +159,29 @@ bool N3MappingCore::saveMap(const std::string &map_path,
     compile.succeed();
   }
   bool backed_up = false, published_atlas = false;
-  try {
-    if (std::filesystem::exists(atlas_path)) {
-      std::filesystem::create_hard_link(atlas_path, backup_atlas);
-      backed_up = true;
+  {
+    const MapPublicationLock publication(map_path, LOCK_EX);
+    if (!publication) return false;
+    try {
+      const auto previous = std::filesystem::status(atlas_path);
+      if (std::filesystem::exists(previous)) {
+        std::filesystem::permissions(pending_atlas, previous.permissions() &
+            (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+             std::filesystem::perms::group_read | std::filesystem::perms::group_write |
+             std::filesystem::perms::others_read | std::filesystem::perms::others_write));
+        std::filesystem::create_hard_link(atlas_path, backup_atlas);
+        backed_up = true;
+      }
+      std::filesystem::rename(pending_atlas, atlas_path);
+      published_atlas = true;
+      std::filesystem::rename(pending, map_path);
+    } catch (const std::exception& e) {
+      std::error_code ignored;
+      if (backed_up) std::filesystem::rename(backup_atlas, atlas_path, ignored);
+      else if (published_atlas) std::filesystem::remove(atlas_path, ignored);
+      LOG(ERROR) << "Map/Atlas publication failed: " << e.what();
+      return false;
     }
-    std::filesystem::rename(pending_atlas, atlas_path);
-    published_atlas = true;
-    std::filesystem::rename(pending, map_path);
-  } catch (const std::exception& e) {
-    std::error_code ignored;
-    if (backed_up) std::filesystem::rename(backup_atlas, atlas_path, ignored);
-    else if (published_atlas) std::filesystem::remove(atlas_path, ignored);
-    LOG(ERROR) << "Map/Atlas publication failed: " << e.what();
-    return false;
   }
   LOG(INFO) << "[JointGeometrySave] atlas_global_ms=" << stats.global_map_ms
             << " atlas_prepare_ms=" << stats.prepare_ms

@@ -37,6 +37,7 @@ OdometrySanity::check(double timestamp, const Eigen::Isometry3d &pose) {
   const bool violated = !pose_finite || speed > limits_.max_speed_mps ||
                         rate > limits_.max_angular_rate_dps;
   if (violated) {
+    if (verdict_.consecutive == 0) verdict_.first_violation_timestamp = timestamp;
     ++verdict_.consecutive;
     if (verdict_.consecutive >= limits_.max_consecutive_violations) {
       verdict_.diverged = true;

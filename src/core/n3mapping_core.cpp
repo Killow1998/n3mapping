@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <stdexcept>
 #include <utility>
@@ -13,6 +14,7 @@
 #include <glog/logging.h>
 
 #include "n3mapping/pcl_compat.h"
+#include "n3mapping/n3map_proto_utils.h"
 #include <pcl/common/transforms.h>
 
 namespace n3mapping {
@@ -41,6 +43,26 @@ N3MappingCore::N3MappingCore(const Config &config,
 
 N3MappingCore::~N3MappingCore() = default;
 
+core::LioFrame N3MappingCore::sanitizedFrame(const core::LioFrame& input) {
+  core::LioFrame frame = input;
+  if (!input.undistorted_cloud) return frame;
+  const auto& points = input.undistorted_cloud->points;
+  const auto invalid = std::find_if_not(points.begin(), points.end(), isFinitePoint);
+  if (invalid != points.end()) {
+    auto cloud = pcl::make_shared<PointCloud>();
+    cloud->header = input.undistorted_cloud->header;
+    cloud->sensor_origin_ = input.undistorted_cloud->sensor_origin_;
+    cloud->sensor_orientation_ = input.undistorted_cloud->sensor_orientation_;
+    cloud->reserve(points.size() - 1);
+    cloud->points.insert(cloud->points.end(), points.begin(), invalid);
+    std::copy_if(std::next(invalid), points.end(), std::back_inserter(cloud->points), isFinitePoint);
+    cloud->width = cloud->size();
+    cloud->height = 1;
+    frame.undistorted_cloud = std::move(cloud);
+  }
+  return frame;
+}
+
 core::BackendOutput N3MappingCore::processFrame(CoreRunMode mode,
                                                 const core::LioFrame &frame) {
   switch (mode) {
@@ -60,6 +82,9 @@ Keyframe::Ptr N3MappingCore::getKeyframe(int64_t id) const {
   return session_->keyframes.getKeyframe(id);
 }
 
+core::LioFrame::PointCloud::ConstPtr N3MappingCore::keyframeCloudInMap(int64_t id) const {
+  return session_->localizer.keyframeCloudInMap(id);
+}
 std::vector<Keyframe::Ptr> N3MappingCore::getAllKeyframes() const {
   return session_->keyframes.getAllKeyframes();
 }

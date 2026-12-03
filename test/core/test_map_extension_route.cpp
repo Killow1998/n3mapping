@@ -155,6 +155,7 @@ TEST_P(MapExtensionRoute, ExtendsBeyondLoadedGeometryAndRecoversWithoutAnotherIn
                           result.accepted_loops.begin(), result.accepted_loops.end());
   };
   double maximum_error = 0.0;
+  Eigen::Isometry3d expected_map_from_odom = Eigen::Isometry3d::Identity();
   const double route[][2] = {
     {-2,0},{-1,0},{0,0},{1,0},{2,0},{3,0},{4,0},
     {4,-1},{4,-2},{5,-2},{6,-2},{6,-1},{6,0},{5,0},{4,0},
@@ -183,8 +184,14 @@ TEST_P(MapExtensionRoute, ExtendsBeyondLoadedGeometryAndRecoversWithoutAnotherIn
     EXPECT_FALSE(intermediate.accepted_keyframe);
     EXPECT_NEAR(core.getDenseOptimizedTrajectory().back().timestamp,
                 frame.stamp.nsec*1e-9, 1e-9);
+    const auto latest = core.getAllKeyframes().back();
+    const auto before_loop = latest->pose_optimized;
     record(core.processPendingLoopClosuresAsync());
+    expected_map_from_odom = latest->pose_optimized * before_loop.inverse() *
+        intermediate.T_world_lidar * frame.T_world_lidar.inverse();
   }
+  const auto latest = core.getAllKeyframes().back();
+  const auto before_drain = latest->pose_optimized;
   const auto completed = core.processPendingLoopClosures();
   ASSERT_TRUE(completed.optimized);
   record(completed);
@@ -197,13 +204,13 @@ TEST_P(MapExtensionRoute, ExtendsBeyondLoadedGeometryAndRecoversWithoutAnotherIn
       EXPECT_EQ(tracked_keyframes.count(loop.query_id), 0u);
     }
   }
-  const auto latest = core.getAllKeyframes().back();
+  expected_map_from_odom = latest->pose_optimized * before_drain.inverse() * expected_map_from_odom;
   auto prediction = sensor_frame(stamp, -3, 0);
   prediction.undistorted_cloud->resize(1);
   const auto predicted = core.processMapExtensionFrame(prediction);
   ASSERT_EQ(predicted.pose_source, PoseSource::ODOM_PREDICTED);
   EXPECT_TRUE(predicted.T_world_lidar.isApprox(
-      latest->pose_optimized * latest->pose_odom.inverse() * prediction.T_world_lidar, 1e-10));
+      expected_map_from_odom * prediction.T_world_lidar, 1e-10));
   stamp += 1000000000LL;
   EXPECT_GT(prediction_keyframes, 0);
   EXPECT_GT(lost_frames, 0);
