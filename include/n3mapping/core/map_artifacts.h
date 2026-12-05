@@ -2,6 +2,7 @@
 #include "n3mapping/core/run_mode.h"
 #include "n3mapping/global_map_cache.h"
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 
@@ -21,6 +22,8 @@ public:
 
   bool save(N3MappingCore &core, std::string &error,
             GlobalMapCache::PointCloudConstPtr &saved_cloud);
+  bool saveRequested(N3MappingCore &core, std::mutex &data_mutex, std::string &error,
+                     const std::function<void(const std::string&)> &publish);
 
   void setMode(CoreRunMode mode) { mode_ = mode; }
   void saveDebug(const GlobalMapCache::PointCloud &saved_cloud, std::string &warning);
@@ -34,6 +37,15 @@ public:
   void clear();
   void invalidate();
 private:
+  bool save(N3MappingCore &core, std::string &error, GlobalMapCache::PointCloudConstPtr *cloud,
+            const MapSaveProgress &progress);
+  std::mutex manual_save_mutex_;
+  struct StageTiming {
+    double stage_sec_per_keyframe;
+    double subsequent_sec_per_keyframe;
+  };
+  std::map<std::string, StageTiming> previous_timings_;
+  CoreRunMode previous_save_mode_{};
   const std::string map_save_path_;
   const bool save_global_map_;
   CoreRunMode mode_;

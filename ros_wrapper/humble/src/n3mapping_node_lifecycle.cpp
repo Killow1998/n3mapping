@@ -205,6 +205,7 @@ void N3MappingNode::initializeROS()
         "/n3mapping/save_map",
         std::bind(&N3MappingNode::handleSaveMap, this,
                   std::placeholders::_1, std::placeholders::_2));
+    map_save_progress_pub_ = this->create_publisher<std_msgs::msg::String>(std::string(save_map_srv_->get_service_name()) + "/progress", 10);
     start_extension_srv_ = this->create_service<std_srvs::srv::Trigger>(
         "/n3mapping/start_map_extension",
         std::bind(&N3MappingNode::handleStartMapExtension, this,

@@ -145,6 +145,7 @@ void N3MappingNoeticNode::initializeROS()
         nh_.advertise<geometry_msgs::PoseStamped>("/n3mapping/relocalization_pose", 1, false);
     save_map_srv_ = nh_.advertiseService(
         "/n3mapping/save_map", &N3MappingNoeticNode::handleSaveMap, this);
+    map_save_progress_pub_ = nh_.advertise<std_msgs::String>(save_map_srv_.getService() + "/progress", 10);
     start_extension_srv_ = nh_.advertiseService(
         "/n3mapping/start_map_extension",
         &N3MappingNoeticNode::handleStartMapExtension, this);

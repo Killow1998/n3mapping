@@ -143,6 +143,18 @@ bool MapSerializer::saveMap(const std::string& filepath,
                             const std::vector<core::DenseTrajectoryPose>& dense_optimized_trajectory,
                             const core::DenseTrajectoryMetadata& dense_trajectory_metadata,
                             const SubmapBuilder* submap_builder) {
+    return saveMap(filepath, keyframes, sessions, optimizer, dense_optimized_trajectory,
+                   dense_trajectory_metadata, submap_builder, {});
+}
+
+bool MapSerializer::saveMap(const std::string& filepath,
+                            const std::vector<Keyframe::Ptr>& keyframes,
+                            const std::vector<MapSessionInfo>& sessions,
+                            const GraphOptimizer& optimizer,
+                            const std::vector<core::DenseTrajectoryPose>& dense_optimized_trajectory,
+                            const core::DenseTrajectoryMetadata& dense_trajectory_metadata,
+                            const SubmapBuilder* submap_builder,
+                            const MapSaveProgress& progress) {
     try {
         std::filesystem::path fp(filepath);
         if (fp.has_parent_path()) std::filesystem::create_directories(fp.parent_path());
@@ -345,6 +357,7 @@ bool MapSerializer::saveMap(const std::string& filepath,
         meta->set_dense_trajectory_source(dense_source);
         meta->set_dense_trajectory_degraded(dense_degraded);
 
+        if (progress) progress("encoding", 0, keyframes.size());
         for (const auto& kf : keyframes) {
             auto* proto = map_proto.add_keyframes();
             proto->set_id(kf->id);
@@ -359,7 +372,9 @@ bool MapSerializer::saveMap(const std::string& filepath,
                 cloud->add_points(point.x); cloud->add_points(point.y);
                 cloud->add_points(point.z); cloud->add_points(point.intensity);
             }
+            if (progress) progress("encoding", map_proto.keyframes_size(), keyframes.size());
         }
+        if (progress) progress("writing_map", 0, 0);
         auto edges = optimizer.getEdges();
         int n_odom = 0, n_loop = 0, n_anchor = 0;
         for (const auto& e : edges) {

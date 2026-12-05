@@ -133,6 +133,8 @@ ros2 service call /n3mapping/save_map std_srvs/srv/Trigger '{}'
 rosservice call /n3mapping/save_map '{}'
 ```
 
+An explicit save writes the localization map, its enabled Atlas, and `global_map.pcd` even when shutdown point cloud export is disabled. On both ROS versions, the resolved save service publishes JSON on `<save service>/progress` (`std_msgs/String`). Each update gives the actual `stage` and `elapsed_sec`. The Atlas reports scan merging, voxel ordering, spatial indexing, matching geometry, free space, keyframe descriptors, place catalog, writing and verification as they occur. While encoding keyframes, merging scans or computing descriptors, `completed`, `total`, and `stage_eta_sec` reflect measured throughput in the current step. After a successful save in the same node and mode, `eta_sec` estimates the remaining N3M time using measured stage timings and the current keyframe count. An unavailable estimate is omitted. The `written` stage covers N3M files only. ETC reports archive completion separately.
+
 An already localized node can start extending the same map without another
 global search. Configure `map_save_path` before startup, then call:
 

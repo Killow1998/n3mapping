@@ -1,5 +1,6 @@
 #pragma once
 
+#include "n3mapping/core/map_save_progress.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -49,6 +50,8 @@ class N3MappingCore {
     bool startMapExtension(std::string* error = nullptr);
     bool saveMap(const std::string& map_path,
                  core::LioFrame::PointCloud::ConstPtr* saved_cloud = nullptr);
+    bool saveMap(const std::string& map_path, core::LioFrame::PointCloud::ConstPtr* saved_cloud,
+                 const MapSaveProgress& progress);
     bool saveGlobalMap(const std::string& pcd_path);
     bool saveMapSnapshot(std::string* error = nullptr);
     core::LioFrame::PointCloud::Ptr buildGlobalMap() const;

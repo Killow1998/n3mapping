@@ -171,6 +171,7 @@ class N3MappingNode : public rclcpp::Node
   private:
     Config config_;
     InputLinearVelocityFrame input_linear_velocity_frame_ = InputLinearVelocityFrame::CHILD;
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr map_save_progress_pub_;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr localization_status_pub_;
     CoreRunMode run_mode_ = CoreRunMode::MAPPING;
     bool product_profile_v1_ = false;

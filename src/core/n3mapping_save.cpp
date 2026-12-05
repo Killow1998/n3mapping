@@ -25,6 +25,12 @@ struct SaveDirectory {
 }
 bool N3MappingCore::saveMap(const std::string &map_path,
                             core::LioFrame::PointCloud::ConstPtr *saved_cloud) {
+  return saveMap(map_path, saved_cloud, {});
+}
+
+bool N3MappingCore::saveMap(const std::string &map_path,
+                            core::LioFrame::PointCloud::ConstPtr *saved_cloud,
+                            const MapSaveProgress &progress) {
   LogOperation operation("map_save", map_path);
   if (async_loops_ || map_loaded_) {
     LogOperation drain("map_save_drain", map_path);
@@ -120,11 +126,12 @@ bool N3MappingCore::saveMap(const std::string &map_path,
   const auto pending = (stage.path / "map").string();
   {
     LogOperation serialize("map_save_serialize", map_path);
+    if (progress) progress("keyframes", 0, keyframes.size());
     if (!session_->serializer.saveMap(
         pending, keyframes, sessions,
         refreshed_graph ? *refreshed_graph : session_->optimizer,
         dense_optimized_trajectory, metadata,
-        refreshed_submaps ? refreshed_submaps.get() : &session_->submaps)) return false;
+        refreshed_submaps ? refreshed_submaps.get() : &session_->submaps, progress)) return false;
     serialize.succeed();
   }
   if (!with_atlas) {
@@ -150,9 +157,10 @@ bool N3MappingCore::saveMap(const std::string &map_path,
   LocalizationAtlasStats stats;
   std::string error;
   {
+    if (progress) progress("atlas", 0, 0);
     LogOperation compile("map_save_atlas", map_path);
     if (!atlas.compileAndSave(pending, keyframes,
-                            pending_atlas, true, &stats, &error)) {
+                            pending_atlas, true, &stats, &error, {}, progress)) {
       LOG(ERROR) << "Map/Atlas save not published: " << error;
       return false;
     }

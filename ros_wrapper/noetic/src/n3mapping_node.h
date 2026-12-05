@@ -140,6 +140,7 @@ class N3MappingNoeticNode {
     Config config_;
     InputLinearVelocityFrame input_linear_velocity_frame_ = InputLinearVelocityFrame::CHILD;
     std::string output_status_topic_ = "/localization/status";
+    ros::Publisher map_save_progress_pub_;
     ros::Publisher localization_status_pub_;
     CoreRunMode run_mode_ = CoreRunMode::MAPPING;
     bool product_profile_v1_ = false;
