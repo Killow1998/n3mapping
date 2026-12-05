@@ -17,11 +17,12 @@ struct Options {
   std::string map_path;
   std::string output_path;
   bool force = false;
+  bool ensure = false;
 };
 
 void printUsage(const char *argv0) {
   std::cerr << "Usage: " << argv0
-            << " --map MAP.pbstream [--output FILE] [--force]\n";
+            << " --map MAP.pbstream [--output FILE] [--force | --ensure]\n";
 }
 
 bool parseArgs(int argc, char **argv, Options *options) {
@@ -42,6 +43,8 @@ bool parseArgs(int argc, char **argv, Options *options) {
       if (!value)
         return false;
       options->output_path = value;
+    } else if (arg == "--ensure") {
+      options->ensure = true;
     } else if (arg == "--force") {
       options->force = true;
     } else if (arg == "--help" || arg == "-h") {
@@ -52,7 +55,7 @@ bool parseArgs(int argc, char **argv, Options *options) {
       return false;
     }
   }
-  if (options->map_path.empty())
+  if (options->map_path.empty() || (options->force && options->ensure))
     return false;
   if (options->output_path.empty()) {
     options->output_path =
@@ -82,22 +85,39 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  n3mapping::Config config;
+  n3mapping::Config config = options.ensure
+      ? n3mapping::makeProductLocalizationConfig(options.map_path, options.output_path)
+      : n3mapping::Config{};
   config.mode = "localization";
   config.map_path = options.map_path;
   config.reloc_atlas_enable = false;
+  n3mapping::PointCloudMatcher matcher(config);
+  n3mapping::LocalizationAtlas atlas(config, matcher);
+  n3mapping::LocalizationAtlasStats stats;
+  std::string error;
+  if (options.ensure) {
+    std::error_code ec;
+    if (std::filesystem::equivalent(options.map_path, options.output_path, ec)) {
+      std::cerr << "Atlas output must differ from the source map\n";
+      return 2;
+    }
+    if (atlas.load(options.map_path, options.output_path, &stats, &error, true)) {
+      std::cout << "{\"status\":\"ready\",\"map_sha256\":\"" << atlas.mapSha256() << "\"}\n";
+      return 0;
+    }
+    std::cerr << "Preparing localization atlas: " << error << "\n";
+    atlas.clear();
+    error.clear();
+  }
+
   n3mapping::N3MappingCore core(config);
   if (!core.loadMap(options.map_path)) {
     std::cerr << "Failed to load map: " << options.map_path << "\n";
     return 1;
   }
 
-  n3mapping::PointCloudMatcher matcher(config);
-  n3mapping::LocalizationAtlas atlas(config, matcher);
-  n3mapping::LocalizationAtlasStats stats;
-  std::string error;
   if (!atlas.compileAndSave(options.map_path, core.getAllKeyframes(),
-                            options.output_path, options.force, &stats,
+                            options.output_path, options.force || options.ensure, &stats,
                             &error)) {
     std::cerr << "Failed to compile localization atlas: " << error << "\n";
     return 1;
@@ -109,7 +129,7 @@ int main(int argc, char **argv) {
   n3mapping::LocalizationAtlas verified(config, verifier_matcher);
   n3mapping::LocalizationAtlasStats load_stats;
   if (!verified.load(options.map_path, options.output_path, &load_stats,
-                     &error)) {
+                     &error, options.ensure)) {
     std::cerr << "Compiled atlas failed verification load: " << error << "\n";
     return 1;
   }

@@ -185,11 +185,16 @@ startup, compile it after building and sourcing the workspace:
 
 ```bash
 # Humble
-ros2 run n3mapping n3mapping_localization_atlas_compile --map /path/to/n3map.pbstream
+ros2 run n3mapping n3mapping_localization_atlas_compile --map /path/to/n3map.pbstream --ensure
 
 # Noetic
-rosrun n3mapping n3mapping_localization_atlas_compile --map /path/to/n3map.pbstream
+rosrun n3mapping n3mapping_localization_atlas_compile --map /path/to/n3map.pbstream --ensure
 ```
+
+`--ensure` validates the Atlas against the source map, the compiler's localization
+configuration and the current cache format. It reuses a matching file in place
+and builds a replacement when needed. For deployments with an explicit
+`reloc_atlas_path`, pass that path as `--output` before starting localization.
 
 Atlas is enabled by default in both ROS adapters and the C++ core. Saving a map
 also generates `<map_path>.localization_atlas.pb`, including maps without loop
