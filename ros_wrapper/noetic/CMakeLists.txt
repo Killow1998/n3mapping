@@ -144,10 +144,7 @@ set_target_properties(n3mapping_localization_atlas_compile PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CATKIN_DEVEL_PREFIX}/lib/${PROJECT_NAME}
 )
 
-add_executable(n3mapping_relocalizability_heatmap
-  ${N3MAPPING_ROOT}/tools/map/n3mapping_relocalizability_heatmap.cpp
-)
-target_link_libraries(n3mapping_relocalizability_heatmap n3mapping_core)
+include(${N3MAPPING_ROOT}/cmake/n3mapping_heatmap.cmake)
 set_target_properties(n3mapping_relocalizability_heatmap PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CATKIN_DEVEL_PREFIX}/lib/${PROJECT_NAME}
 )

@@ -118,13 +118,7 @@ target_link_libraries(n3mapping_localization_atlas_compile
   glog::glog
 )
 
-add_executable(n3mapping_relocalizability_heatmap
-  ${N3MAPPING_ROOT}/tools/map/n3mapping_relocalizability_heatmap.cpp
-)
-target_link_libraries(n3mapping_relocalizability_heatmap
-  n3mapping_core
-  glog::glog
-)
+include(${N3MAPPING_ROOT}/cmake/n3mapping_heatmap.cmake)
 
 add_executable(n3mapping_filter_nav_pbstream
   ${N3MAPPING_ROOT}/tools/map/n3mapping_filter_nav_pbstream.cpp
