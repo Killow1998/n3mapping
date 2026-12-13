@@ -20,10 +20,12 @@ public:
     explicit KeyframeManager(const Config& config);
     ~KeyframeManager();
 
-    bool shouldAddKeyframe(const Eigen::Isometry3d& current_pose) const;
+    bool shouldAddKeyframe(const Eigen::Isometry3d& current_pose,
+                           const Keyframe::PointCloudT* cloud = nullptr) const;
     bool shouldAddKeyframeInSession(
         MapSessionId session_id,
-        const Eigen::Isometry3d& current_pose_in_session) const;
+        const Eigen::Isometry3d& current_pose_in_session,
+        const Keyframe::PointCloudT* cloud = nullptr) const;
     int64_t addKeyframe(double timestamp, const Eigen::Isometry3d& pose, const Keyframe::PointCloudT::Ptr& cloud);
     int64_t addKeyframe(
         double timestamp, const Eigen::Isometry3d& pose_in_session,
@@ -81,9 +83,6 @@ private:
     mutable std::mutex mutex_;
     mutable std::unique_ptr<SpatialIndex> position_index_;
     mutable std::unique_ptr<SpatialIndex> loaded_position_index_;
-
-    static double computeTranslationDistance(const Eigen::Isometry3d& pose1, const Eigen::Isometry3d& pose2);
-    static double computeRotationAngle(const Eigen::Isometry3d& pose1, const Eigen::Isometry3d& pose2);
 };
 
 }

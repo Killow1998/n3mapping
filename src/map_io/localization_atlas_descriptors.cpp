@@ -28,6 +28,9 @@ std::string catalogConfig(const Config &config) {
       << config.heading_num_sectors << ' ' << config.heading_max_radius;
   return out.str();
 }
+std::string placeCatalogConfig(const Config &config) {
+  return catalogConfig(config) + " coverage-v1";
+}
 void encodeCells(const RHPDCells &cells, LocalizationAtlasCells &output) {
   for (size_t i = 0; i < cells.indices.size(); ++i) {
     output.add_indices(cells.indices[i]);
@@ -75,10 +78,12 @@ bool decodePlace(const LocalizationAtlasFrameDescriptor& entry, RHPDPlace& place
 }
 
 bool atlasDescriptorsCurrent(const Config& config, const LocalizationAtlasData& data) {
-  return !config.rhpd_enabled ||
-      (data.frame_descriptor_config() == descriptorConfig(config) &&
-       data.loop_descriptor_config() == catalogConfig(config) + " loop-descriptors-v1" &&
-       data.place_catalog_config() == catalogConfig(config));
+  if (!config.rhpd_enabled) return true;
+  const auto layout = catalogConfig(config);
+  return data.frame_descriptor_config() == descriptorConfig(config) &&
+         data.loop_descriptor_config() == layout + " loop-descriptors-v1" &&
+         (data.place_catalog_config() == layout ||
+          data.place_catalog_config() == placeCatalogConfig(config));
 }
 
 void encodeAtlasDescriptors(const Config &config,
@@ -127,7 +132,7 @@ void encodeAtlasDescriptors(const Config &config,
   if (progress) progress("atlas_places", 0, 0);
   const auto catalog = compileRelocalizationPlaceCatalog(
       config, keyframes, frames, submaps, headings);
-  data.set_place_catalog_config(catalogConfig(config));
+  data.set_place_catalog_config(placeCatalogConfig(config));
   for (const auto &members : catalog) {
     auto &entry = *data.add_places();
     for (const auto id : members)
@@ -162,7 +167,7 @@ bool decodeAtlasDescriptors(const Config &config,
     return false;
   }
   frames.swap(decoded);
-  if (data.place_catalog_config() == catalogConfig(config)) {
+  if (data.place_catalog_config() == placeCatalogConfig(config)) {
     RelocalizationPlaceCatalog places;
     std::set<int64_t> ids;
     bool valid_catalog =

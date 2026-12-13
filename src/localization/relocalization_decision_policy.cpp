@@ -1,5 +1,6 @@
 #include "n3mapping/relocalization_decision_policy.h"
 #include "n3mapping/relocalization_order.h"
+#include "n3mapping/relocalization_quality.h"
 
 #include <algorithm>
 #include <cmath>
@@ -93,6 +94,27 @@ RelocalizationRanking RelocalizationDecisionPolicy::rank(
   return ranking;
 }
 
+bool RelocalizationDecisionPolicy::separatedByFreeSpace(
+    const RelocalizationRanking& ranking,
+    const std::vector<RelocalizationHypothesis>& hypotheses,
+    const FreeSpaceGrid& grid, const pcl::PointCloud<pcl::PointXYZI>& cloud,
+    const Eigen::Isometry3d& odom_pose) const {
+  const Eigen::Isometry3d winner = ranking.top1->T_map_odom * odom_pose;
+  bool compared_runner_up = false;
+  for (const auto& rival : hypotheses) {
+    if (!rival.alive || &rival == ranking.top1 ||
+        (&rival != ranking.top2 &&
+         ranking.top1_visibility - meanVisibilityEvidence(&rival) >= config_.reloc_lock_min_margin) ||
+        samePhysicalPose(ranking.top1, &rival, odom_pose)) continue;
+    const Eigen::Isometry3d pose = rival.T_map_odom * odom_pose;
+    if ((winner.translation() - pose.translation()).norm() < config_.reloc_ambiguity_min_basin_separation ||
+        !grid.prefersPose(cloud, winner, pose, config_.reloc_free_space_kill_sigmas,
+                          config_.reloc_lock_min_margin)) return false;
+    compared_runner_up |= &rival == ranking.top2;
+  }
+  return compared_runner_up;
+}
+
 RelocalizationDecision RelocalizationDecisionPolicy::evaluate(
     const RelocalizationRanking &ranking, int window_count, int winner_streak,
     const HypothesisMotionBaseline &motion_baseline,
@@ -102,12 +124,10 @@ RelocalizationDecision RelocalizationDecisionPolicy::evaluate(
   RelocalizationDecision decision;
   decision.effective_temporal_window =
       std::max(1, config_.reloc_temporal_window_size);
-  if (ranking.top1 && ranking.uses_visibility_evidence &&
+  if (ranking.top1 && ranking.hasClearVisibilityLead(2.0 * config_.reloc_lock_min_margin) &&
       motion_baseline.translation <= config_.reloc_static_agg_max_translation &&
-      motion_baseline.rotation <= config_.reloc_static_agg_max_rotation &&
-      ranking.top1_consistency >= 0.65 && ranking.top1_visibility > 0.0 &&
-      (!ranking.top2 || ranking.margin >= 2.0 * config_.reloc_lock_min_margin)) {
-    decision.effective_temporal_window = std::min(3, decision.effective_temporal_window);
+      motion_baseline.rotation <= config_.reloc_static_agg_max_rotation) {
+    decision.effective_temporal_window = std::min(kFastConfirmationFrames, decision.effective_temporal_window);
   }
   decision.effective_min_winner_streak =
       std::min(std::max(1, config_.reloc_lock_min_winner_streak),
@@ -123,7 +143,8 @@ RelocalizationDecision RelocalizationDecisionPolicy::evaluate(
       ranking.top1 && ranking.top1_log_likelihood >=
                           config_.reloc_lock_log_likelihood_threshold;
   decision.pass_margin =
-      ranking.top1 && ranking.margin >= decision.effective_min_margin;
+      ranking.top1 && (ranking.margin >= decision.effective_min_margin ||
+                       ranking.separated_by_free_space);
   decision.pass_winner_streak =
       ranking.top1 && winner_streak >= decision.effective_min_winner_streak;
   decision.pass_converged_updates =
@@ -157,8 +178,19 @@ RelocalizationDecision RelocalizationDecisionPolicy::evaluate(
       config_.reloc_ambiguity_ignore_basin_separation
           ? (ranking.top2 != nullptr)
           : ranking.basin_separated;
-  decision.ambiguous =
-      decision.top2_viable && competing_hypothesis && separation_too_small;
+  decision.ambiguous = decision.top2_viable && competing_hypothesis && separation_too_small;
+
+  const bool corroborated_free_space = ranking.separated_by_free_space &&
+      ranking.top1_consistency >= config_.reloc_ambiguity_min_ratio * ranking.top2_consistency;
+  if (decision.top2_viable && competing_hypothesis && !use_consistency_gate &&
+      !decision.moving_visibility_required && !corroborated_free_space &&
+      ranking.top2_visibility > 0.0) {
+    const double fit_gap =
+        registrationLogLikelihood(ranking.top1->last_inlier_ratio, ranking.top1->last_fitness, config_) -
+        registrationLogLikelihood(ranking.top2->last_inlier_ratio, ranking.top2->last_fitness, config_);
+    if (std::abs(fit_gap) < std::log(config_.reloc_ambiguity_min_ratio))
+      decision.pass_margin = false;
+  }
 
   const bool absolute_free_space_conflict = winner_free_space.hasAbsoluteConflict();
   decision.pass_free_space = !absolute_free_space_conflict &&
@@ -216,15 +248,13 @@ bool RelocalizationDecisionPolicy::samePhysicalPose(
   if (!lhs || !rhs) {
     return false;
   }
-  const Eigen::Isometry3d lhs_pose = lhs->T_map_odom * odom_pose;
-  const Eigen::Isometry3d rhs_pose = rhs->T_map_odom * odom_pose;
-  const double translation =
-      (lhs_pose.translation() - rhs_pose.translation()).norm();
-  const double rotation =
-      Eigen::AngleAxisd(lhs_pose.rotation().transpose() * rhs_pose.rotation())
-          .angle();
-  return translation < config_.reloc_ambiguity_min_basin_separation &&
-         rotation < config_.reloc_track_max_rotation;
+  return samePhysicalPose(lhs->T_map_odom * odom_pose, rhs->T_map_odom * odom_pose);
+}
+
+bool RelocalizationDecisionPolicy::samePhysicalPose(
+    const Eigen::Isometry3d &a, const Eigen::Isometry3d &b) const {
+  return (a.translation() - b.translation()).norm() < config_.reloc_ambiguity_min_basin_separation &&
+         Eigen::AngleAxisd(a.linear().transpose() * b.linear()).angle() < config_.reloc_track_max_rotation;
 }
 
 }

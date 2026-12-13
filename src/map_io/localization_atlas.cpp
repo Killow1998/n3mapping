@@ -52,6 +52,16 @@ bool shareAtlasRefineLevel(const Config& config) {
            std::max(1e-3, config.global_map_voxel_size) >= plane_resolution;
 }
 
+std::string structureConfidenceConfig(const Config& config) {
+    std::ostringstream signature;
+    signature << std::setprecision(17) << "view_evidence_v2;" << kRelocViewpointRadius << ';'
+              << config.continuation_penetration_resolution_deg << ';'
+              << config.continuation_penetration_max_range_m << ';'
+              << config.continuation_penetration_margin_m << ';'
+              << config.continuation_penetration_min_views;
+    return signature.str();
+}
+
 std::string freeSpaceConfig(const Config& config) {
     std::ostringstream signature;
     signature << std::setprecision(17) << "free_space_v1;"
@@ -181,6 +191,8 @@ bool LocalizationAtlas::prepare(const std::vector<Keyframe::Ptr>& keyframes,
     local_stats.global_point_count = global_map_->size();
     if (progress) progress("atlas_blocks", 0, 0);
     blocks_ = std::make_shared<SpatialPointBlocks>(*global_map_);
+    if (progress) progress("atlas_structure", 0, 0);
+    prepareStructureConfidence(keyframes);
     if (progress) progress("atlas_geometry", 0, 0);
     start = Clock::now();
     prepared_target_ = matcher_.prepareTargetCloud(global_map_,
@@ -226,6 +238,7 @@ void LocalizationAtlas::swapData(LocalizationAtlas& other) {
     swap(free_space_grid_, other.free_space_grid_);
     swap(mapping_, other.mapping_);
     swap(blocks_, other.blocks_);
+    swap(structure_confidence_, other.structure_confidence_);
 }
 
 FreeSpaceGrid LocalizationAtlas::takeFreeSpaceGrid() {
@@ -286,6 +299,9 @@ bool LocalizationAtlas::compileAndSave(
     data.set_config_sha256(config_sha256_);
     data.set_keyframe_count(keyframes.size());
     data.set_global_point_count(global_map_->size());
+    data.set_structure_confidence_config(structureConfidenceConfig(config_));
+    if (!structure_confidence_->empty())
+        data.set_structure_confidence(structure_confidence_->data(), structure_confidence_->size());
     for (const auto& level : prepared_target_.plane_levels)
         local_stats.prepared_point_count += level.size();
     if (prepared_target_.sharesRefineLevel()) {
@@ -409,9 +425,11 @@ bool LocalizationAtlas::loadForMapSha256(const std::string& map_sha256,
     const bool share_refine = config_.icp_refine_use_gicp &&
         (shareAtlasRefineLevel(config_) ||
          std::abs(config_.icp_refine_downsampling_resolution - base_res) <= 1e-9);
+    const bool current_structure =
+        data.structure_confidence_config() == structureConfidenceConfig(config_);
     if (require_current_cache &&
         ((share_refine && data.shared_refine_resolution() <= 0.0) ||
-         !atlasDescriptorsCurrent(config_, data) ||
+         !current_structure || !atlasDescriptorsCurrent(config_, data) ||
          (config_.reloc_free_space_enable && config_.reloc_free_space_map_pcd.empty() &&
           data.free_space_config() != freeSpaceConfig(config_)))) {
         setError(error, "atlas precomputation is outdated");
@@ -445,6 +463,15 @@ bool LocalizationAtlas::loadForMapSha256(const std::string& map_sha256,
     global_map_->width = static_cast<std::uint32_t>(global_map_->size());
     global_map_->height = 1;
     global_map_->is_dense = true;
+    if (current_structure) {
+        const auto& bytes = data.structure_confidence();
+        if (!bytes.empty() && bytes.size() != global_map_->size()) {
+            setError(error, "atlas structure confidence count differs from map point count");
+            return false;
+        }
+        structure_confidence_ = std::make_shared<const std::vector<std::uint8_t>>(
+            bytes.begin(), bytes.end());
+    }
     blocks_ = std::make_shared<SpatialPointBlocks>(*global_map_);
 
     const auto descriptor_start = Clock::now();
@@ -475,6 +502,7 @@ void LocalizationAtlas::clear() {
     loaded_ = false;
     mapping_.reset();
     blocks_.reset();
+    structure_confidence_.reset();
     global_map_ = pcl::make_shared<PointCloudT>();
     prepared_target_ = {};
     frame_descriptors_.clear();

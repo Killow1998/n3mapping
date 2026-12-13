@@ -52,6 +52,9 @@ public:
 
   Score score(const pcl::PointCloud<pcl::PointXYZI> &cloud_in_sensor,
               const Eigen::Isometry3d &T_map_sensor) const;
+  bool prefersPose(const pcl::PointCloud<pcl::PointXYZI>& cloud,
+                   const Eigen::Isometry3d& winner, const Eigen::Isometry3d& rival,
+                   double sigmas, double min_log_odds) const;
   bool hasOccupiedBarrier(const Eigen::Vector3d& from,
                           const Eigen::Vector3d& to, int min_occupied_voxels = 2) const;
 
@@ -91,6 +94,7 @@ private:
   }
   Block& addBlock(const BlockCoordinate& coordinate);
   const char* findBlock(const BlockCoordinate& coordinate) const;
+  int occupancy(const Eigen::Vector3i& cell) const;
 
   bool valid_ = false;
   double resolution_ = 0.0;

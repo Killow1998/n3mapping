@@ -239,7 +239,7 @@ PointCloudMatcher::PreparedSource PointCloudMatcher::prepareSourceCloud(
             config_.icp_refine_use_gicp ? std::min(base_res, refine_res) : base_res);
         if (raw->empty()) return prepared;
         const auto sample = [&](const SmallGicpCloud& points, double resolution) {
-            return registration_detail::sampleCoordinates(points, resolution, config_.num_threads);
+            return registration_detail::sampleCoordinates(points, resolution, tracking ? config_.num_threads : 1);
         };
         SmallGicpCloud::Ptr fine;
         prepared.has_refine_cloud = config_.icp_refine_use_gicp;

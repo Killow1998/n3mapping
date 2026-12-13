@@ -15,6 +15,25 @@ void WorldLocalizing::updateRelocalizationCandidates(
     RelocalizationPerformance& cost, RelocalizationDebugEvent* event) {
   const bool starting = hypothesis_manager_.empty();
   const bool apply_initial_prior = config_.reloc_initial_prior_enabled && !has_ever_relocalized_;
+  std::vector<RelocHypothesis> geometry;
+  if (!has_ever_relocalized_ && !apply_initial_prior && localization_atlas_->loaded() &&
+      config_.reloc_temporal_window_size >= kFastConfirmationFrames &&
+      config_.icp_refine_use_gicp && relocalization_queries_ <= config_.reloc_temporal_window_size) {
+    if (starting && relocalization_queries_ == 1) {
+      observation.prepare(cloud, matcher_, config_, cost);
+      geometry = seedFromGeometry(observation, odom_pose, cost);
+    }
+    const auto ranking = decision_policy_.rank(
+        starting ? geometry : hypothesis_manager_.hypotheses(), odom_pose);
+    if (ranking.top1 && ranking.top1->geometry_proposal &&
+        ranking.hasClearVisibilityLead(config_.reloc_lock_min_margin)) {
+      if (starting) {
+        cost.admitted_hypotheses += geometry.size();
+        hypothesis_manager_.start(std::move(geometry), odom_pose);
+      }
+      return;
+    }
+  }
   auto plan = makeRelocalizationSeedPlan(candidates, keyframe_manager_, config_);
   auto& basins = plan.basins;
   basins.erase(std::remove_if(basins.begin(), basins.end(), [&](const RelocalizationSeedPlan::Basin& basin) {
@@ -33,7 +52,7 @@ void WorldLocalizing::updateRelocalizationCandidates(
     }
     return false;
   }), basins.end());
-  if (basins.empty() && !has_ever_relocalized_) return;
+  if (basins.empty() && geometry.empty() && !has_ever_relocalized_) return;
 
   cost.admitted_basins += basins.size();
   if (event) {
@@ -49,6 +68,15 @@ void WorldLocalizing::updateRelocalizationCandidates(
   auto added = basins.empty() ? std::vector<RelocHypothesis>{}
       : seedRelocalization(std::move(plan), observation.registration,
                            observation.visibility, odom_pose, cost, event);
+  for (auto& candidate : geometry) {
+    const bool duplicate = std::any_of(added.begin(), added.end(), [&](const auto& other) {
+      const Eigen::Isometry3d delta = (candidate.T_map_odom * odom_pose).inverse() *
+                                      other.T_map_odom * odom_pose;
+      return delta.translation().norm() < config_.gicp_downsampling_resolution &&
+             Eigen::AngleAxisd(delta.linear()).angle() < 0.1;
+    });
+    if (!duplicate) added.push_back(std::move(candidate));
+  }
   appendTrackingRecovery(odom_pose, observation, cost, added);
   cost.admitted_hypotheses += added.size();
   if (starting)
@@ -271,8 +299,7 @@ std::vector<WorldLocalizing::RelocHypothesis> WorldLocalizing::seedRelocalizatio
     hyp.seed_match_id = bb.basin_center_id;
     hyp.last_match_id = bb.matched_kf_id;
     hyp.T_map_odom = bb.match.T_target_source * odom_pose.inverse();
-    hyp.metric = bb.match.metric;
-    hyp.last_registration_information = bb.match.information;
+    hyp.recordRegistration(bb.match);
     hyp.current_registration_target = bb.registration_target;
     hyp.cumulative_log_likelihood =
         computeRelocLogLikelihood(bb.candidate, bb.match);

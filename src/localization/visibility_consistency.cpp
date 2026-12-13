@@ -31,16 +31,15 @@ double percentile(std::vector<double>& values, double quantile) {
 struct SphericalDepthImage {
   int azimuth_bins = 0;
   int elevation_bins = 0;
-  double resolution_deg = 1.0;
   std::vector<double> ranges;
 
   std::vector<double> match_ranges;
+  std::vector<std::uint8_t> confidence;
   std::vector<Eigen::Vector3d> nearest_points;
 };
 
 SphericalDepthImage makeDepthImage(double resolution_deg) {
   SphericalDepthImage image;
-  image.resolution_deg = resolution_deg;
   image.azimuth_bins =
       std::max(1, static_cast<int>(std::ceil(360.0 / resolution_deg)));
   image.elevation_bins =
@@ -51,27 +50,10 @@ SphericalDepthImage makeDepthImage(double resolution_deg) {
   return image;
 }
 
-void insertPoint(const Eigen::Vector3d &point,
-                 const VisibilityConsistencyOptions &options,
-                 SphericalDepthImage *image,
-                 const std::vector<double> *measured = nullptr,
-                 const visibility_detail::AngularBinLookup *azimuth = nullptr,
-                 const visibility_detail::AngularBinLookup *elevation = nullptr) {
-  if (!image || !point.array().isFinite().all())
-    return;
-  const double range = point.norm();
-  if (!std::isfinite(range) || range < options.range_min_m ||
-      range > options.range_max_m)
-    return;
-
-  const int azimuth_index = azimuth
-      ? (*azimuth)(point.y(), point.x())
-      : visibility_detail::originalAngularBin(point.y(), point.x(), 180.0,
-          image->resolution_deg, image->azimuth_bins, true);
-  const int elevation_index = elevation
-      ? elevation->elevation(point.z(), point.x(), point.y())
-      : visibility_detail::originalAngularBin(point.z(), std::hypot(point.x(), point.y()), 90.0,
-          image->resolution_deg, image->elevation_bins, false);
+void insertPoint(const Eigen::Vector3d& point, double range, int azimuth_index,
+                 int elevation_index, SphericalDepthImage* image,
+                 const std::vector<double>* measured = nullptr,
+                 std::uint8_t confidence = 255) {
   const std::size_t index =
       static_cast<std::size_t>(elevation_index) *
           static_cast<std::size_t>(image->azimuth_bins) +
@@ -79,6 +61,8 @@ void insertPoint(const Eigen::Vector3d &point,
   double &stored = image->ranges[index];
   if (range < stored) {
     stored = range;
+    if (!image->confidence.empty() && image->match_ranges.empty())
+      image->confidence[index] = confidence;
     if (!image->nearest_points.empty()) image->nearest_points[index] = point;
   }
 
@@ -89,6 +73,7 @@ void insertPoint(const Eigen::Vector3d &point,
       if (!std::isfinite(best) ||
           std::abs(range - measured_range) < std::abs(best - measured_range)) {
         best = range;
+        if (!image->confidence.empty()) image->confidence[index] = confidence;
       }
     }
   }
@@ -146,7 +131,14 @@ PreparedVisibilityObservation prepareVisibilityObservation(
   for (const auto &point : query_cloud) {
     if (!pcl::isFinite(point))
       continue;
-    insertPoint(Eigen::Vector3d(point.x, point.y, point.z), options, &observed);
+    const Eigen::Vector3d p(point.x, point.y, point.z);
+    const double range = p.norm();
+    if (range < options.range_min_m || range > options.range_max_m) continue;
+    const int a = visibility_detail::originalAngularBin(
+        p.y(), p.x(), 180.0, resolution_deg, observed.azimuth_bins, true);
+    const int e = visibility_detail::originalAngularBin(
+        p.z(), std::hypot(p.x(), p.y()), 90.0, resolution_deg, observed.elevation_bins, false);
+    insertPoint(p, range, a, e, &observed);
   }
   result.resolution_deg = resolution_deg;
   result.ranges = std::move(observed.ranges);
@@ -157,7 +149,8 @@ VisibilityConsistencyResult evaluatePreparedVisibilityConsistency(
     const pcl::PointCloud<pcl::PointXYZI> &map_cloud,
     const PreparedVisibilityObservation &observed,
     const Eigen::Isometry3d &T_map_lidar,
-    const std::vector<std::uint32_t> *indices) {
+    const std::vector<std::uint32_t> *indices,
+    const std::vector<std::uint8_t> *structure_confidence) {
   VisibilityConsistencyResult result;
   if (map_cloud.empty() || observed.ranges.empty() ||
       !T_map_lidar.matrix().array().isFinite().all()) {
@@ -175,6 +168,8 @@ VisibilityConsistencyResult evaluatePreparedVisibilityConsistency(
   if (observed.ranges.size() / azimuth_count != elevation_count ||
       observed.ranges.size() % azimuth_count != 0) return result;
   auto predicted = makeDepthImage(resolution_deg);
+  if (structure_confidence && !structure_confidence->empty())
+    predicted.confidence.assign(observed.ranges.size(), 255);
   const bool has_planar = !observed.planar_jacobians.empty();
   const bool has_surfaces = has_planar && !options.occlusion_aware;
   if ((has_planar && observed.planar_jacobians.size() != observed.ranges.size()) ||
@@ -185,78 +180,81 @@ VisibilityConsistencyResult evaluatePreparedVisibilityConsistency(
     predicted.match_ranges.assign(predicted.ranges.size(),
                                   std::numeric_limits<double>::infinity());
   }
+  const bool fill = has_planar || (options.weight_by_range && !options.occlusion_aware);
   const Eigen::Isometry3d T_lidar_map = T_map_lidar.inverse();
   const visibility_detail::AngularBinLookup azimuth(
-      180.0, resolution_deg, predicted.azimuth_bins, true);
+      180.0, resolution_deg, predicted.azimuth_bins, true, fill);
   const visibility_detail::AngularBinLookup elevation(
-      90.0, resolution_deg, predicted.elevation_bins, false);
-  std::vector<double> interpolated(has_planar ? observed.ranges.size() : 0,
+      90.0, resolution_deg, predicted.elevation_bins, false, fill);
+  std::vector<double> interpolated(fill ? observed.ranges.size() : 0,
                                   std::numeric_limits<double>::infinity());
   std::vector<Eigen::Vector3d> interpolated_points(
       has_surfaces ? observed.ranges.size() : 0);
-  const auto project = [&](const pcl::PointXYZI &point) {
+  std::vector<std::uint8_t> interpolated_confidence(fill ? predicted.confidence.size() : 0);
+  const auto project = [&](std::size_t point_index) {
+    const auto& point = map_cloud[point_index];
+    const auto confidence = predicted.confidence.empty() ? 255 : (*structure_confidence)[point_index];
     if (!pcl::isFinite(point)) return;
     const Eigen::Vector3d p =
         T_lidar_map * Eigen::Vector3d(point.x, point.y, point.z);
-    if (has_planar) {
-      const double range = p.norm();
-      if (std::isfinite(range) && range >= options.range_min_m &&
-          range <= options.range_max_m) {
-        const double u = (std::atan2(p.y(), p.x()) * 180.0 / M_PI + 180.0) /
-                             resolution_deg - 0.5;
-        const double v =
-            (std::atan2(p.z(), std::hypot(p.x(), p.y())) * 180.0 / M_PI + 90.0) /
-                resolution_deg - 0.5;
-        for (int da : {0, 1}) {
-          for (int de : {0, 1}) {
-            const int a = (static_cast<int>(std::floor(u)) + da +
-                           predicted.azimuth_bins) % predicted.azimuth_bins;
-            const int e = static_cast<int>(std::floor(v)) + de;
-            if (e < 0 || e >= predicted.elevation_bins) continue;
-            const std::size_t index = e * predicted.azimuth_bins + a;
-            if (range < interpolated[index]) {
-              interpolated[index] = range;
-              if (has_surfaces) interpolated_points[index] = p;
-            }
-          }
+    const double range = p.norm();
+    if (!std::isfinite(range) || range < options.range_min_m || range > options.range_max_m)
+      return;
+    int left, bottom;
+    const int column = azimuth(p.y(), p.x(), fill ? &left : nullptr);
+    const int row = elevation.elevation(p.z(), p.x(), p.y(), fill ? &bottom : nullptr);
+    insertPoint(p, range, column, row, &predicted,
+                options.occlusion_aware ? &observed.ranges : nullptr, confidence);
+    if (!fill) return;
+    for (int da : {0, 1}) {
+      const int a = (left + da + predicted.azimuth_bins) % predicted.azimuth_bins;
+      for (int de : {0, 1}) {
+        const int e = bottom + de;
+        if (e < 0 || e >= predicted.elevation_bins) continue;
+        const std::size_t index = e * predicted.azimuth_bins + a;
+        if (range < interpolated[index]) {
+          interpolated[index] = range;
+          if (!interpolated_confidence.empty()) interpolated_confidence[index] = confidence;
+          if (has_surfaces) interpolated_points[index] = p;
         }
       }
     }
-    insertPoint(p, options, &predicted,
-                options.occlusion_aware ? &observed.ranges : nullptr,
-                &azimuth, &elevation);
   };
   if (indices) {
     for (const auto index : *indices) {
       if (index >= map_cloud.size()) return {};
-      project(map_cloud[index]);
+      project(index);
     }
   } else {
-    for (const auto &point : map_cloud) project(point);
+    for (std::size_t i = 0; i < map_cloud.size(); ++i) project(i);
   }
 
-  if (has_planar) {
-    for (std::size_t i = 0; i < predicted.ranges.size(); ++i) {
-      if (!std::isfinite(predicted.ranges[i]) && std::isfinite(interpolated[i])) {
-        predicted.ranges[i] = interpolated[i];
-        if (has_surfaces) predicted.nearest_points[i] = interpolated_points[i];
-      }
-    }
-  }
   std::vector<double> residuals;
   Eigen::Matrix3d planar_support = Eigen::Matrix3d::Zero();
   Eigen::Matrix3d planar_known = Eigen::Matrix3d::Zero();
   Eigen::Matrix3d planar_conflict = Eigen::Matrix3d::Zero();
   residuals.reserve(observed.ranges.size());
+  double matched = 0.0, conflicted = 0.0, total_weight = 0.0;
   for (std::size_t i = 0; i < observed.ranges.size(); ++i) {
     const bool has_observation = std::isfinite(observed.ranges[i]);
-    const bool has_prediction = std::isfinite(predicted.ranges[i]);
-    if (has_observation)
-      ++result.observed_bins;
+    const bool direct = std::isfinite(predicted.ranges[i]);
+    const bool has_prediction = direct || (fill && std::isfinite(interpolated[i]));
     if (has_prediction)
       ++result.predicted_bins;
-    if (!has_observation || !has_prediction)
+    if (!has_observation)
       continue;
+    ++result.observed_bins;
+    const double weight = options.weight_by_range ? observed.ranges[i] : 1.0;
+    total_weight += weight;
+    if (!has_prediction) {
+      conflicted += weight;
+      continue;
+    }
+    if (!direct) {
+      predicted.ranges[i] = interpolated[i];
+      if (!interpolated_confidence.empty()) predicted.confidence[i] = interpolated_confidence[i];
+      if (has_surfaces) predicted.nearest_points[i] = interpolated_points[i];
+    }
     ++result.common_bins;
 
     const double predicted_range =
@@ -266,9 +264,11 @@ VisibilityConsistencyResult evaluatePreparedVisibilityConsistency(
             : predicted.ranges[i];
     const double signed_error = predicted_range - observed.ranges[i];
     const double absolute_error = std::abs(signed_error);
-    residuals.push_back(absolute_error);
+    if (direct) residuals.push_back(absolute_error);
     const bool range_consistent = absolute_error <= options.range_tolerance_m;
     if (range_consistent) ++result.consistent_bins;
+    const double confidence = predicted.confidence.empty() ? 1.0 : predicted.confidence[i] / 255.0;
+    (range_consistent ? matched : conflicted) += weight * confidence;
 
     const bool surface_consistent = has_surfaces &&
         std::abs(observed.planar_surfaces[i].head<3>().dot(predicted.nearest_points[i]) +
@@ -344,10 +344,8 @@ VisibilityConsistencyResult evaluatePreparedVisibilityConsistency(
       static_cast<double>(result.foreground_conflict_bins) /
       observed_denominator;
 
-  result.evidence_log_odds = std::log(
-      (static_cast<double>(result.consistent_bins) + kJeffreysPrior) /
-      (static_cast<double>(result.observed_bins - result.consistent_bins) +
-       kJeffreysPrior));
+  const double prior = kJeffreysPrior * total_weight / observed_denominator;
+  result.evidence_log_odds = std::log((matched + prior) / (conflicted + prior));
   result.median_abs_range_error_m = percentile(residuals, 0.5);
   result.p90_abs_range_error_m = percentile(residuals, 0.9);
   return result;

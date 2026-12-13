@@ -61,7 +61,8 @@ int64_t MappingResuming::processNewKeyframe(
     double timestamp, const Eigen::Isometry3d& odom_pose,
     const PointCloudT::Ptr& cloud, int64_t loaded_tracking_match_id,
     const Eigen::Isometry3d& tracked_pose_in_map,
-    MappingResumingTiming* timing, int64_t* reused_acquisition_id) {
+    MappingResumingTiming* timing, int64_t* reused_acquisition_id, bool* skipped) {
+    if (skipped) *skipped = false;
     if (reused_acquisition_id) *reused_acquisition_id = -1;
     ScopedElapsedMilliseconds total_timer(timing ? &timing->total_ms : nullptr);
     std::lock_guard<std::mutex> lock(mutex_);
@@ -72,6 +73,13 @@ int64_t MappingResuming::processNewKeyframe(
         return -1;
     }
 
+    {
+        ScopedElapsedMilliseconds gate_timer(timing ? &timing->gate_ms : nullptr);
+        if (!shouldAddKeyframeNoLock(odom_pose, cloud.get())) {
+            if (skipped) *skipped = true;
+            return -1;
+        }
+    }
     const bool has_tracking_constraint = loaded_tracking_match_id >= 0;
     Eigen::Isometry3d T_map_odom = world_localizing_.getMapToOdomTransform();
     Eigen::Isometry3d pose_in_map = has_tracking_constraint
@@ -100,7 +108,6 @@ int64_t MappingResuming::processNewKeyframe(
         !keyframe_manager_.hasSession(current_session_id_)) {
         return -1;
     }
-    if (!shouldAddKeyframeNoLock(odom_pose)) return -1;
     const int64_t reused = reuseAcquisitionNoLock(timestamp, odom_pose, cloud);
     if (reused >= 0) {
         if (reused_acquisition_id) *reused_acquisition_id = reused;

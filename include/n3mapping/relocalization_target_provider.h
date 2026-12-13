@@ -57,6 +57,7 @@ struct PreparedRelocTarget {
 
   std::shared_ptr<const std::vector<std::uint32_t>> visibility_indices;
   RelocTargetMetrics metrics;
+  std::shared_ptr<const std::vector<std::uint8_t>> structure_confidence;
 
   bool hasVisibility() const {
     return visibility_target && !visibility_target->empty() &&

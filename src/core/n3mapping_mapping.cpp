@@ -74,7 +74,7 @@ N3MappingCore::processMappingFrame(const core::LioFrame &input) {
   }
 
   auto &keyframes = session_->keyframes;
-  if (!keyframes.shouldAddKeyframe(frame.T_world_lidar)) {
+  if (!keyframes.shouldAddKeyframe(frame.T_world_lidar, frame.undistorted_cloud.get())) {
     Eigen::Isometry3d pose_map = frame.T_world_lidar;
     if (const auto latest = keyframes.getLatestKeyframe()) {
 

@@ -16,6 +16,11 @@ struct RelocMatchQuality {
   bool accepted = false;
 };
 
+inline double registrationLogLikelihood(double inlier_ratio, double fitness, const Config& config) {
+  return config.reloc_reloc_inlier_weight * std::max(0.0, inlier_ratio) -
+         fitness / std::max(1e-6, config.gicp_fitness_threshold);
+}
+
 inline bool hasValidRegistrationResult(const MatchResult& match) {
   return (match.converged || match.termination == MatchTermination::FixedPoseEvaluation) &&
          std::isfinite(match.fitness_score) && std::isfinite(match.inlier_ratio) &&

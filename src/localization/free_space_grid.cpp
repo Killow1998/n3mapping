@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <glog/logging.h>
 
 #include <flann/algorithms/dist.h>
 #include <flann/algorithms/kdtree_single_index.h>
@@ -156,6 +157,16 @@ bool FreeSpaceGrid::build(const pcl::PointCloud<pcl::PointXYZI> &map_cloud,
   return true;
 }
 
+int FreeSpaceGrid::occupancy(const Eigen::Vector3i& cell) const {
+  if (!inside(cell)) return 0;
+  const auto* block = findBlock(blockOf(cell));
+  if (!block) return 0;
+  const int bit = bitOf(cell);
+  const auto mask = std::uint8_t(1u << (bit % 8));
+  if (block[offsetof(Block, occupied) + bit / 8] & mask) return 1;
+  return (block[offsetof(Block, free) + bit / 8] & mask) ? -1 : 0;
+}
+
 bool FreeSpaceGrid::hasOccupiedBarrier(const Eigen::Vector3d& from,
                                        const Eigen::Vector3d& to,
                                        int min_occupied_voxels) const {
@@ -188,12 +199,8 @@ bool FreeSpaceGrid::hasOccupiedBarrier(const Eigen::Vector3d& from,
   double entered = 0.0;
   while (entered < 1.0) {
     const double exit = std::min(1.0, next.minCoeff());
-    if (exit > entered && inside(cell)) {
-      const auto* bits = findBlock(blockOf(cell));
-      const int bit = bitOf(cell);
-      if (bits && (bits[offsetof(Block, occupied) + bit / 8] & (1u << (bit % 8))) &&
-          ++occupied >= min_occupied_voxels) return true;
-    }
+    if (exit > entered && occupancy(cell) > 0 && ++occupied >= min_occupied_voxels)
+      return true;
     constexpr double tie = 8.0 * std::numeric_limits<double>::epsilon();
     for (int axis = 0; axis < 3; ++axis) {
       if (next[axis] <= exit + tie) {
@@ -204,6 +211,25 @@ bool FreeSpaceGrid::hasOccupiedBarrier(const Eigen::Vector3d& from,
     entered = exit;
   }
   return false;
+}
+
+bool FreeSpaceGrid::prefersPose(const pcl::PointCloud<pcl::PointXYZI>& cloud,
+                               const Eigen::Isometry3d& winner, const Eigen::Isometry3d& rival,
+                               double sigmas, double min_log_odds) const {
+  std::array<int, 72> sectors{};
+  for (const auto& point : cloud) {
+    const Eigen::Vector3d local = point.getVector3fMap().cast<double>();
+    const int first = occupancy(cellOf(winner * local));
+    if (!first || occupancy(cellOf(rival * local)) != -first) continue;
+    const double bearing = std::atan2(local.y(), local.x()) + M_PI;
+    const auto index = static_cast<std::size_t>(bearing * sectors.size() / (2.0 * M_PI));
+    sectors[index % sectors.size()] += first;
+  }
+  const int wins = std::count_if(sectors.begin(), sectors.end(), [](int votes) { return votes > 0; });
+  const int losses = std::count_if(sectors.begin(), sectors.end(), [](int votes) { return votes < 0; });
+  VLOG(1) << "[Reloc/PairedSpace] wins=" << wins << " losses=" << losses;
+  return wins - losses > sigmas * std::sqrt(wins + losses) &&
+         std::log((wins + 0.5) / (losses + 0.5)) >= min_log_odds;
 }
 
 FreeSpaceGrid::Score
@@ -233,14 +259,10 @@ FreeSpaceGrid::score(const pcl::PointCloud<pcl::PointXYZI> &cloud_in_sensor,
         const double wxy = wx * (y ? fraction.y() : 1.0 - fraction.y());
         for (int z = 0; z < 2; ++z) {
           const Eigen::Vector3i cell = lower + Eigen::Vector3i(x, y, z);
-          if (!inside(cell)) continue;
+          const int state = occupancy(cell);
           const double weight = wxy * (z ? fraction.z() : 1.0 - fraction.z());
-          const auto* bits = findBlock(blockOf(cell));
-          if (!bits) continue;
-          const int bit = bitOf(cell);
-          const auto mask = std::uint8_t(1u << (bit % 8));
-          if (bits[offsetof(Block, occupied) + bit / 8] & mask) occupied_hits += weight;
-          else if (bits[offsetof(Block, free) + bit / 8] & mask) free_hits += weight;
+          if (state > 0) occupied_hits += weight;
+          else if (state < 0) free_hits += weight;
         }
       }
     }

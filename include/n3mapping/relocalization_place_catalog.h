@@ -4,6 +4,7 @@
 #include "n3mapping/rhpd_heading.h"
 namespace n3mapping {
 struct Config;
+inline constexpr double kRelocViewpointRadius = 0.5;
 
 using RelocalizationPlaceCatalog = std::vector<std::vector<int64_t>>;
 using RHPDHeadingCache = std::map<int64_t, RHPDHeadingPtr>;

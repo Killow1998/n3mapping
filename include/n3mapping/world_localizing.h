@@ -5,6 +5,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -129,6 +130,9 @@ private:
   PointCloudT::Ptr compactKeyframeCloudInMap(int64_t id) const;
   using RelocHypothesis = RelocalizationHypothesis;
 
+  std::vector<RelocHypothesis> seedFromGeometry(
+      const RelocalizationObservation& observation, const Eigen::Isometry3d& odom_pose,
+      RelocalizationPerformance& cost);
   void appendTrackingRecovery(
       const Eigen::Isometry3d& odom_pose, RelocalizationObservation& observation,
       RelocalizationPerformance& cost, std::vector<RelocHypothesis>& hypotheses);
@@ -138,8 +142,8 @@ private:
       const Eigen::Isometry3d& odom_pose, RelocalizationObservation& observation,
       RelocalizationPerformance& cost, RelocalizationDebugEvent* event);
 
-  std::vector<const RelocHypothesis*> confirmRelocalization(
-      const PointCloudT::Ptr& cloud,
+  std::optional<std::vector<const RelocHypothesis*>> confirmRelocalization(
+      const PlaceObservation& query,
       const Eigen::Isometry3d& odom_pose, RelocalizationObservation& observation,
       RelocalizationPerformance& cost, bool debug_enabled);
 
@@ -160,6 +164,10 @@ private:
                           const Eigen::Isometry3d &odom_pose,
                           const RelocHypothesis &ranked_winner,
                           FreeSpaceGrid::Score& ranked_score);
+  std::optional<RelocHypothesis> strongerFloorMatch(
+      const PointCloudT& query, const PointCloudMatcher::PreparedSource& source,
+      const Eigen::Isometry3d& pose, const Eigen::Isometry3d& odom_pose,
+      const FreeSpaceGrid::Score& score, RelocalizationPerformance& cost);
   PointCloudT::Ptr buildRelocTargetCloud(int64_t center_id);
   RelocTargetRequest makeRelocTargetRequest(int64_t center_id);
   void releaseSearchPreparation();
@@ -186,6 +194,8 @@ private:
       const std::optional<Eigen::Vector3d>& previous_proposal, Eigen::Vector3d& confirmed_shift);
   int64_t findNearestKeyframe(const Eigen::Isometry3d &pose,
                               bool loaded_only = false) const;
+  int64_t directionalReference(const Eigen::Isometry3d& pose, double depth,
+                               int64_t nearest) const;
 
   Config config_;
   KeyframeManager &keyframe_manager_;

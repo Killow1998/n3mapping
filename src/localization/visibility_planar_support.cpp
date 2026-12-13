@@ -73,6 +73,8 @@ void prepareVisibilityPlanarSupport(
     auto &j = jacobians[i];
 
     j = Eigen::Vector3d(p.cross(normal).dot(up), normal.dot(x), normal.dot(y));
+    const double footprint = p.norm() * (resolution * M_PI / 180.0);
+    j *= std::sqrt(std::max(1.0, footprint / (options.range_tolerance_m / 3.0)));
     information.noalias() += j * j.transpose();
     ++valid_normals;
   }

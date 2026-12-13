@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <pcl/common/transforms.h>
 
 namespace n3mapping::test {
 
@@ -62,7 +63,7 @@ TEST(DirectionalReference, PartialMapRequiresConsistentReciprocalGeometry) {
 }
 
 TEST(DirectionalReference, StoredObservationMustIndependentlySupportTheCandidate) {
-  for (const std::string reference_mode : {"conflict", "complete", "partial"}) {
+  for (const std::string reference_mode : {"conflict", "complete", "partial", "tilted"}) {
     SCOPED_TRACE(reference_mode);
     auto config = synthetic_scene::makeSyntheticRelocConfig();
     config.num_threads = 4;
@@ -99,7 +100,15 @@ TEST(DirectionalReference, StoredObservationMustIndependentlySupportTheCandidate
     LoopDetector detector(config);
     PointCloudMatcher matcher(config);
     for (const auto& cloud : {reference, foreground}) {
-      const auto id = keyframes.addKeyframe(keyframes.size(), pose, cloud);
+      auto viewpoint = pose;
+      if (reference_mode == "tilted") {
+        if (cloud == foreground)
+          viewpoint.rotate(Eigen::AngleAxisd(0.5, Eigen::Vector3d::UnitY()));
+        else
+          viewpoint.translation().x() += 0.25;
+        pcl::transformPointCloud(*cloud, *cloud, (viewpoint.inverse() * pose).matrix().cast<float>().eval());
+      }
+      const auto id = keyframes.addKeyframe(keyframes.size(), viewpoint, cloud);
       detector.addDescriptor(id, cloud);
       detector.addRHPD(id, cloud);
       keyframes.getKeyframe(id)->is_from_loaded_map = true;
@@ -134,6 +143,12 @@ TEST(DirectionalReference, StoredObservationMustIndependentlySupportTheCandidate
                      std::to_string(result.performance.invalidated_seed_poses));
     }
     if (reference_mode == "conflict") {
+      EXPECT_EQ(result.decision, "directional_visibility_disagreement");
+      for (int i = 0; i < config.reloc_temporal_window_size; ++i) {
+        result = localizer.relocalize(query, Eigen::Isometry3d::Identity());
+        EXPECT_FALSE(result.success);
+      }
+      EXPECT_EQ(result.decision, "directional_visibility_disagreement");
       EXPECT_GT(result.performance.invalidated_seed_poses, 0u);
     }
     if (result.success) {

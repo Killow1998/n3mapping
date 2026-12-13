@@ -1,5 +1,6 @@
 #include "n3mapping/relocalization_place_index.h"
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <tuple>
@@ -12,7 +13,7 @@ void RelocalizationPlaceIndex::prepare(
   if (!config_.rhpd_enabled)
     return;
   const auto revision = keyframe_manager_.revision();
-  if (revision == view_revision_ && !places_.empty())
+  if (revision == view_revision_ && !views_.empty())
     return;
   DescriptorPhaseTimer timer(performance ? &performance->index_rebuild
                                          : nullptr);
@@ -54,10 +55,10 @@ void RelocalizationPlaceIndex::prepare(
   std::map<int64_t, Eigen::Vector3d> positions;
   for (const auto& keyframe : keyframes)
     positions.emplace(keyframe->id, keyframe->pose_optimized.translation());
-  places_.clear();
-  retrieval_view_count_ = 0;
+  views_.clear();
+  views_.reserve(keyframes.size());
+  place_count_ = catalog.size();
   for (const auto &members : catalog) {
-    Place place;
     for (const auto id : members) {
       const auto frame = frames_.find(id);
       const auto submap = submaps.find(id);
@@ -67,11 +68,10 @@ void RelocalizationPlaceIndex::prepare(
                 heading == headings.end() ? nullptr : heading->second, {}, {}};
       if (view.frame) view.frame_coarse = manager.makeCoarseKey(*view.frame);
       if (view.submap) view.submap_coarse = manager.makeCoarseKey(*view.submap);
-      place.views.push_back(std::move(view));
+      views_.push_back(std::move(view));
     }
-    retrieval_view_count_ += place.views.size();
-    places_.push_back(std::move(place));
   }
+  std::sort(views_.begin(), views_.end(), [](const View& a, const View& b) { return a.id < b.id; });
   view_revision_ = revision;
 }
 

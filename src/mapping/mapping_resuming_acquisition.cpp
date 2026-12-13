@@ -1,16 +1,16 @@
 #include "n3mapping/mapping_resuming.h"
 #include "n3mapping/keyframe_manager.h"
 #include <glog/logging.h>
-#include <cmath>
+#include "view_coverage.h"
 namespace n3mapping {
 bool MappingResuming::shouldAddKeyframe(
     const Eigen::Isometry3d& pose_in_session) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return shouldAddKeyframeNoLock(pose_in_session);
+    return shouldAddKeyframeNoLock(pose_in_session, nullptr);
 }
 
 bool MappingResuming::shouldAddKeyframeNoLock(
-    const Eigen::Isometry3d& pose_in_session) const {
+    const Eigen::Isometry3d& pose_in_session, const PointCloudT* cloud) const {
     if ((state_ != MappingResumingState::RELOCALIZED &&
          state_ != MappingResumingState::EXTENDING) ||
         current_session_id_ == kInvalidMapSessionId ||
@@ -19,16 +19,11 @@ bool MappingResuming::shouldAddKeyframeNoLock(
     }
     if (reused_gate_keyframe_id_ >= 0) {
         const auto previous = keyframe_manager_.getKeyframe(reused_gate_keyframe_id_);
-        if (!previous) return false;
-        const double distance = (pose_in_session.translation() - previous->pose_odom.translation()).norm();
-        const double angle = std::abs(Eigen::AngleAxisd(
-            previous->pose_odom.rotation().transpose() * pose_in_session.rotation()).angle());
-        return distance >= config_.keyframe_distance_threshold ||
-               angle >= config_.keyframe_angle_threshold;
+        return previous && needsKeyframe(config_, *previous, pose_in_session, cloud);
     }
     if (first_new_keyframe_pending_) return true;
     return keyframe_manager_.shouldAddKeyframeInSession(
-        current_session_id_, pose_in_session);
+        current_session_id_, pose_in_session, cloud);
 }
 
 int64_t MappingResuming::reuseAcquisitionNoLock(

@@ -160,25 +160,22 @@ std::vector<LoopCandidate> RelocalizationPlaceIndex::searchRHPDCandidates(
     DescriptorSearchPerformance *performance, std::size_t offset, bool apply_initial_prior) {
   prepare({}, performance);
   if (performance) {
-    performance->retrieval_views += retrieval_view_count_;
-    performance->retrieval_places += places_.size();
+    performance->retrieval_views += views_.size();
+    performance->retrieval_places += place_count_;
   }
   struct RankedView {
     LoopCandidate candidate;
     const View *reference;
   };
-  struct RankedPlace {
-    std::vector<RankedView> views;
-  };
   const auto limit =
       offset + static_cast<size_t>(std::max(1, config_.reloc_num_candidates));
   const auto configured_budget = config_.rhpd_preselect_candidates;
   auto preselect = configured_budget > 0
-      ? std::min(places_.size(), std::max(limit, static_cast<std::size_t>(configured_budget)))
-      : places_.size();
+      ? std::min(views_.size(), std::max(limit, static_cast<std::size_t>(configured_budget)))
+      : views_.size();
   std::vector<std::pair<double, std::size_t>> coarse_ranked;
-  coarse_ranked.reserve(places_.size());
-  if (preselect < places_.size()) {
+  coarse_ranked.reserve(views_.size());
+  if (preselect < views_.size()) {
     DescriptorPhaseTimer coarse_timer(performance ? &performance->coarse : nullptr);
     const auto key = loop_detector_.getRHPDManager().makeCoarseKey(query);
     const auto flipped = RHPDManager::flipCoarseKey(key);
@@ -186,16 +183,13 @@ std::vector<LoopCandidate> RelocalizationPlaceIndex::searchRHPDCandidates(
       if (performance) ++performance->coarse_comparisons;
       return std::min((key - reference).squaredNorm(), (flipped - reference).squaredNorm());
     };
-    for (std::size_t i = 0; i < places_.size(); ++i) {
+    for (std::size_t i = 0; i < views_.size(); ++i) {
+      const auto& view = views_[i];
+      if (apply_initial_prior && !matchesInitialPrior(view.position)) continue;
       double best = std::numeric_limits<double>::infinity();
-      bool eligible = false;
-      for (const auto& view : places_[i].views) {
-        if (apply_initial_prior && !matchesInitialPrior(view.position)) continue;
-        eligible = true;
-        if (view.frame) best = std::min(best, distance(view.frame_coarse));
-        if (view.submap) best = std::min(best, distance(view.submap_coarse));
-      }
-      if (eligible || !apply_initial_prior) coarse_ranked.emplace_back(best, i);
+      if (view.frame) best = distance(view.frame_coarse);
+      if (view.submap) best = std::min(best, distance(view.submap_coarse));
+      coarse_ranked.emplace_back(best, i);
     }
     if (coarse_ranked.size() > preselect) {
       std::nth_element(coarse_ranked.begin(), coarse_ranked.begin() + preselect, coarse_ranked.end());
@@ -203,49 +197,37 @@ std::vector<LoopCandidate> RelocalizationPlaceIndex::searchRHPDCandidates(
     }
     preselect = coarse_ranked.size();
   }
-  std::vector<RankedPlace> ordered;
+  std::vector<RankedView> ordered;
   ordered.reserve(preselect);
   const auto prepared = descriptor_.prepareQuery(query);
   DescriptorPhaseTimer place_timer(performance ? &performance->place : nullptr);
   for (std::size_t i = 0; i < preselect; ++i) {
-    const auto& place = places_[coarse_ranked.empty() ? i : coarse_ranked[i].second];
-    RankedPlace ranked;
-    ranked.views.reserve(place.views.size());
-    for (const auto &view : place.views) {
-      if (apply_initial_prior && !matchesInitialPrior(view.position)) continue;
-      LoopCandidate candidate;
-      candidate.query_id = -1;
-      candidate.match_id = view.id;
-      candidate.source_flags = LoopCandidate::SOURCE_RHPD;
-      candidate.candidate_source = LoopCandidate::Source::RhpdPrimary;
-      candidate.rhpd_distance =
-          view.submap ? descriptor_.distance(prepared, *view.submap)
-                      : std::numeric_limits<double>::infinity();
+    const auto& view = views_[coarse_ranked.empty() ? i : coarse_ranked[i].second];
+    if (coarse_ranked.empty() && apply_initial_prior && !matchesInitialPrior(view.position)) continue;
+    LoopCandidate candidate;
+    candidate.query_id = -1;
+    candidate.match_id = view.id;
+    candidate.source_flags = LoopCandidate::SOURCE_RHPD;
+    candidate.candidate_source = LoopCandidate::Source::RhpdPrimary;
+    candidate.rhpd_distance =
+        view.submap ? descriptor_.distance(prepared, *view.submap)
+                    : std::numeric_limits<double>::infinity();
+    if (performance)
+      performance->place_comparisons += bool(view.submap);
+    if (view.frame) {
+      const double distance = descriptor_.distance(prepared, *view.frame);
       if (performance)
-        performance->place_comparisons += bool(view.submap);
-      if (view.frame) {
-        const double distance = descriptor_.distance(prepared, *view.frame);
-        if (performance)
-          ++performance->place_comparisons;
-        if (distance < candidate.rhpd_distance) {
-          candidate.rhpd_distance = distance;
-          candidate.candidate_source = LoopCandidate::Source::RhpdFrame;
-        }
+        ++performance->place_comparisons;
+      if (distance < candidate.rhpd_distance) {
+        candidate.rhpd_distance = distance;
+        candidate.candidate_source = LoopCandidate::Source::RhpdFrame;
       }
-      if (candidate.rhpd_distance <= config_.rhpd_dist_threshold)
-        ranked.views.push_back({candidate, &view});
     }
-    std::sort(ranked.views.begin(), ranked.views.end(),
-              [](const auto &a, const auto &b) {
-                if (a.candidate.rhpd_distance != b.candidate.rhpd_distance)
-                  return a.candidate.rhpd_distance < b.candidate.rhpd_distance;
-                return a.candidate.match_id < b.candidate.match_id;
-              });
-    if (!ranked.views.empty())
-      ordered.push_back(std::move(ranked));
+    if (candidate.rhpd_distance <= config_.rhpd_dist_threshold)
+      ordered.push_back({candidate, &view});
   }
   std::sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) {
-    const auto &x = a.views.front().candidate, &y = b.views.front().candidate;
+    const auto &x = a.candidate, &y = b.candidate;
     if (x.rhpd_distance != y.rhpd_distance)
       return x.rhpd_distance < y.rhpd_distance;
     return x.match_id < y.match_id;
@@ -264,52 +246,37 @@ std::vector<LoopCandidate> RelocalizationPlaceIndex::searchRHPDCandidates(
       1e-12 * (1.0 + config_.heading_aux_weight /
                          std::max(1e-6, config_.heading_aux_veto_threshold));
   std::vector<LoopCandidate> selected;
-  for (const auto &place : ordered) {
-    if (selected.size() == limit &&
-        weight * place.views.front().candidate.rhpd_distance >
-            selected.back().fused_score + slack)
+  for (const auto &item : ordered) {
+    auto candidate = item.candidate;
+    const double place_score = weight * candidate.rhpd_distance;
+    if (selected.size() == limit && place_score > selected.back().fused_score + slack)
       break;
-    LoopCandidate best;
-    bool found = false;
-
-    for (const auto &item : place.views) {
-      auto candidate = item.candidate;
-      const double place_score = weight * candidate.rhpd_distance;
-      if (found && place_score > best.fused_score + slack)
-        break;
-      const auto &reference = item.reference->heading;
-      if (heading && reference && config_.rhpd_use_heading_yaw) {
-        DescriptorPhaseTimer timer(performance ? &performance->heading
-                                               : nullptr);
-        if (performance)
-          ++performance->heading_comparisons;
-        const auto [distance, shift] =
-            loop_detector_.computeDistance(heading, reference);
-        candidate.heading_distance = distance;
-        candidate.yaw_diff_rad =
-            static_cast<float>(shift) *
-            static_cast<float>(loop_detector_.getHeadingSectorAngleDeg()) *
-            static_cast<float>(M_PI / 180.0);
-        candidate.source_flags |= LoopCandidate::SOURCE_HEADING;
-        if (config_.heading_aux_veto_enabled &&
-            distance > config_.heading_aux_veto_threshold)
-          continue;
-      }
-      candidate.fused_score =
-          place_score +
-          (candidate.fromHeading() && std::isfinite(candidate.heading_distance)
-               ? config_.heading_aux_weight * candidate.heading_distance /
-                     std::max(1e-6, config_.heading_aux_veto_threshold)
-               : 0.0);
-      if (!found || better(candidate, best)) {
-        best = candidate;
-        found = true;
-      }
+    const auto &reference = item.reference->heading;
+    if (heading && reference && config_.rhpd_use_heading_yaw) {
+      DescriptorPhaseTimer timer(performance ? &performance->heading
+                                             : nullptr);
+      if (performance)
+        ++performance->heading_comparisons;
+      const auto [distance, shift] =
+          loop_detector_.computeDistance(heading, reference);
+      candidate.heading_distance = distance;
+      candidate.yaw_diff_rad =
+          static_cast<float>(shift) *
+          static_cast<float>(loop_detector_.getHeadingSectorAngleDeg()) *
+          static_cast<float>(M_PI / 180.0);
+      candidate.source_flags |= LoopCandidate::SOURCE_HEADING;
+      if (config_.heading_aux_veto_enabled &&
+          distance > config_.heading_aux_veto_threshold)
+        continue;
     }
-    if (!found)
-      continue;
-    selected.insert(
-        std::lower_bound(selected.begin(), selected.end(), best, better), best);
+    candidate.fused_score =
+        place_score +
+        (candidate.fromHeading() && std::isfinite(candidate.heading_distance)
+             ? config_.heading_aux_weight * candidate.heading_distance /
+                   std::max(1e-6, config_.heading_aux_veto_threshold)
+             : 0.0);
+    selected.insert(std::lower_bound(selected.begin(), selected.end(), candidate, better),
+                    candidate);
     if (selected.size() > limit)
       selected.pop_back();
   }
@@ -321,8 +288,8 @@ std::vector<LoopCandidate> RelocalizationPlaceIndex::searchRHPDCandidates(
 
 void RelocalizationPlaceIndex::resetMapDerivedState() {
   frames_.clear();
-  places_.clear();
-  retrieval_view_count_ = 0;
+  views_.clear();
+  place_count_ = 0;
   view_revision_ = {};
   frame_rhpd_indexed_keyframes_ = 0;
   frame_rhpd_revision_ = {};

@@ -78,6 +78,7 @@ set(N3MAPPING_CORE_SOURCES
   ${N3MAPPING_ROOT}/src/map_io/map_serializer_save.cpp
   ${N3MAPPING_ROOT}/src/map_io/map_serializer_load.cpp
   ${N3MAPPING_ROOT}/src/map_io/localization_atlas.cpp
+  ${N3MAPPING_ROOT}/src/map_io/atlas_structure_confidence.cpp
   ${N3MAPPING_ROOT}/src/map_io/localization_atlas_codec.cpp
   ${N3MAPPING_ROOT}/src/map_io/atlas_search_index.cpp
   ${N3MAPPING_ROOT}/src/map_io/mapped_atlas.cpp
@@ -99,6 +100,7 @@ set(N3MAPPING_CORE_SOURCES
   ${N3MAPPING_ROOT}/src/localization/world_localizing.cpp
   ${N3MAPPING_ROOT}/src/localization/world_localizing_relocalization.cpp
   ${N3MAPPING_ROOT}/src/localization/world_localizing_initialization.cpp
+  ${N3MAPPING_ROOT}/src/localization/gravity_search.cpp
   ${N3MAPPING_ROOT}/src/localization/world_localizing_confirmation.cpp
   ${N3MAPPING_ROOT}/src/localization/world_localizing_recovery.cpp
   ${N3MAPPING_ROOT}/src/localization/world_localizing_tracking.cpp
