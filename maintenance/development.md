@@ -196,6 +196,26 @@ not SLAM runtime speed. Free-space interpolation follows the approach in
 [Cartographer's interpolated grid](https://github.com/cartographer-project/cartographer/blob/master/cartographer/mapping/internal/3d/scan_matching/interpolated_grid.h)
 with trilinear sampling, without an optimizer dependency.
 
+### Cold starts and repeated observations
+
+The first unseeded search can propose gravity-aligned poses from the full
+Atlas. The shortlist is not a lock: it competes on observed geometry, with
+descriptor search still available when the lead is unclear. Distinct yaw
+proposals survive until their fitted poses agree. During confirmation,
+predicted visibility can rule out a weak alternative; it cannot replace the
+current registration needed to publish a pose.
+
+Map spacing still limits motion between keyframes. An earlier keyframe can
+capture newly visible surfaces. For structure confidence, each viewpoint
+cell contributes at most one vote per map point. A nearer obstruction is
+unknown, not a vote against a wall. The optional Atlas weights discount
+surfaces with both repeated hits and clear lines of sight through them.
+
+The [grid tool](../docs/getting_started.md#analyze-where-a-map-can-relocalize)
+runs independently of saving. The fast report ranks geometry; it does not
+select or remove any of the precise trials. See the [four-core comparison](evidence/ground_relocalization_20261212.md)
+for replay scope and known limitations.
+
 ### Directional support before locking
 
 Before the directional witness, the selected current registration must constrain
@@ -740,9 +760,9 @@ records M2DGR and MID360 results, reference limitations and complete ROS replay.
 
 ## Results and changes
 
-Use the [changelog](../CHANGELOG.md) for release history and the
+Use the [changelog](CHANGELOG.md) for release history and the
 [field guide](../docs/field_testing_zh.md) for hardware testing. Measured results,
-ablations and dataset limitations belong in the existing `docs/evidence/`
+ablations and dataset limitations belong in the existing `maintenance/evidence/`
 records. The [runtime measurements](evidence/runtime_cpu_20261017/README.md)
 link the corresponding full-route experiments.
 

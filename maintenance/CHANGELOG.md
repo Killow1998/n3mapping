@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Combine gravity-aligned cold-start proposals with descriptor retrieval,
+  compare distinct poses using current free-space evidence, and account for
+  repeated observations when building the localization Atlas.
+- Add fast previews and reproducible position-by-heading trials to the
+  offline heatmap CLI. The original keyframe report remains available.
+
 - Separate loop candidate diagnostics from graph decisions and submap topology
   checks from snapshot construction. Reuse the rigid-pose validation and
   compute loop residuals once per graph snapshot.
