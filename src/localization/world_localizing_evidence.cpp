@@ -1,5 +1,7 @@
 #include "n3mapping/world_localizing.h"
 #include "n3mapping/global_map_cache.h"
+#include "n3mapping/relocalization_quality.h"
+#include "relocalization_seed_plan.h"
 
 #include <algorithm>
 #include <chrono>
@@ -120,8 +122,13 @@ WorldLocalizing::freeSpaceBestHypothesis(const PointCloudT::Ptr &query_cloud,
   }
 
   if (best && (!ranked_score.valid ||
-      best_score.significantlyBetterThan(ranked_score, config_.reloc_free_space_kill_sigmas)))
-    return best;
+      best_score.significantlyBetterThan(ranked_score, config_.reloc_free_space_kill_sigmas))) {
+    if (ranked_score.value <= 0.0 || free_space_grid_.prefersPose(
+            *query_cloud, best->T_map_odom * odom_pose, ranked_winner.T_map_odom * odom_pose,
+            config_.reloc_free_space_kill_sigmas, config_.reloc_lock_min_margin))
+      return best;
+    return &ranked_winner;
+  }
   if (best) {
     VLOG(1) << "[Reloc/FreeSpace] inconclusive delta="
             << best_score.value - ranked_score.value
@@ -129,6 +136,53 @@ WorldLocalizing::freeSpaceBestHypothesis(const PointCloudT::Ptr &query_cloud,
                 std::hypot(best_score.stddev, ranked_score.stddev);
   }
   return ranked_score.valid ? &ranked_winner : nullptr;
+}
+
+std::optional<WorldLocalizing::RelocHypothesis> WorldLocalizing::strongerFloorMatch(
+    const PointCloudT& query, const PointCloudMatcher::PreparedSource& source,
+    const Eigen::Isometry3d& pose, const Eigen::Isometry3d& odom_pose,
+    const FreeSpaceGrid::Score& score, RelocalizationPerformance& cost) {
+  constexpr double kRelocLocalHeight = 1.8;
+  const auto other = keyframe_manager_.findNearestByPosition(
+      pose.translation(), 2.0 * kRelocBasinAssignRadius, true,
+      [&](const Eigen::Vector3d& candidate) {
+        const Eigen::Vector3d delta = candidate - pose.translation();
+        return std::abs(delta.z()) > kRelocLocalHeight &&
+               delta.head<2>().norm() <= kRelocBasinAssignRadius;
+      });
+  if (!other) return std::nullopt;
+  Eigen::Isometry3d start = pose;
+  start.translation().z() = other->getPosition().z();
+  if (config_.reloc_initial_prior_enabled && !place_index_.matchesInitialPriorPose(start))
+    return std::nullopt;
+  const auto begin = std::chrono::steady_clock::now();
+  const auto match = matcher_.alignPrepared(localization_atlas_->preparedTarget(), source, start);
+  cost.align_ms += std::chrono::duration<double, std::milli>(
+      std::chrono::steady_clock::now() - begin).count();
+  ++cost.alignments;
+  if (!evaluateRelocMatchQuality(match, config_).accepted ||
+      std::abs(match.T_target_source.translation().z() - pose.translation().z()) <= kRelocLocalHeight ||
+      (config_.reloc_initial_prior_enabled && !place_index_.matchesInitialPriorPose(match.T_target_source)))
+    return std::nullopt;
+  const auto score_start = std::chrono::steady_clock::now();
+  const auto alternative = free_space_grid_.score(query, match.T_target_source);
+  const double sigmas = config_.reloc_free_space_kill_sigmas;
+  const bool stronger = alternative.canChallenge(score) && alternative.value > score.value &&
+      (alternative.significantlyBetterThan(score, sigmas) ||
+       free_space_grid_.prefersPose(query, match.T_target_source, pose, sigmas,
+                                    config_.reloc_lock_min_margin));
+  cost.free_space_ms += std::chrono::duration<double, std::milli>(
+      std::chrono::steady_clock::now() - score_start).count();
+  if (!stronger) return std::nullopt;
+  RelocHypothesis hypothesis;
+  hypothesis.first_observation = hypothesis_manager_.windowCount();
+  hypothesis.first_odom_pose = odom_pose;
+  hypothesis.seed_match_id = hypothesis.last_match_id = other->id;
+  hypothesis.T_map_odom = match.T_target_source * odom_pose.inverse();
+  hypothesis.recordRegistration(match);
+  hypothesis.cumulative_log_likelihood = computeRelocLogLikelihood({}, match);
+  hypothesis.num_updates = hypothesis.converged_updates = 1;
+  return hypothesis;
 }
 
 void WorldLocalizing::killFreeSpaceDominatedHypotheses(
@@ -252,15 +306,12 @@ double WorldLocalizing::computeRelocLogLikelihood(
     const LoopCandidate &candidate, const MatchResult &match_result) const {
   if (!hasValidRegistrationResult(match_result))
     return -config_.reloc_hypothesis_not_converged_penalty;
-  const double fit_scale = std::max(1e-6, config_.gicp_fitness_threshold);
-  const double inlier_term = config_.reloc_reloc_inlier_weight *
-                             std::max(0.0, match_result.inlier_ratio);
-  const double fitness_term = -match_result.fitness_score / fit_scale;
   const double desc_distance = candidate.fromRHPD() ? candidate.rhpd_distance
       : candidate.fromHeading() ? candidate.heading_distance : 0.0;
   const double desc_term =
       -config_.reloc_reloc_desc_dist_weight * desc_distance;
-  return fitness_term + inlier_term + desc_term;
+  return registrationLogLikelihood(match_result.inlier_ratio, match_result.fitness_score, config_) +
+         desc_term;
 }
 
 double WorldLocalizing::computeTrackLogLikelihood(
@@ -270,17 +321,31 @@ double WorldLocalizing::computeTrackLogLikelihood(
       !isFiniteRigidPose(predicted_pose))
     return -config_.reloc_hypothesis_not_converged_penalty;
 
-  const double fit_scale = std::max(1e-6, config_.gicp_fitness_threshold);
-  const double fitness_term = -match_result.fitness_score / fit_scale;
-  const double inlier_term = config_.reloc_reloc_inlier_weight *
-                             std::max(0.0, match_result.inlier_ratio);
-
   const Eigen::Isometry3d delta =
       predicted_pose.inverse() * match_result.T_target_source;
   const double delta_t = delta.translation().norm();
   const double motion_term = -config_.reloc_track_motion_weight * delta_t;
 
-  return fitness_term + inlier_term + motion_term;
+  return registrationLogLikelihood(match_result.inlier_ratio, match_result.fitness_score, config_) +
+         motion_term;
+}
+
+int64_t WorldLocalizing::directionalReference(const Eigen::Isometry3d& pose, double depth,
+                                              int64_t nearest) const {
+  const double radius = std::min(config_.reloc_search_radius, kRelocBasinAssignRadius);
+  double best = radius * radius;
+  for (const auto& frame : keyframe_manager_.getAllKeyframes()) {
+    const auto& other = frame->pose_optimized;
+    const double distance = (other.translation() - pose.translation()).squaredNorm();
+    if (distance >= best) continue;
+    const double score = distance + depth * depth *
+        (other.linear().col(2) - pose.linear().col(2)).squaredNorm();
+    if (score >= best || (free_space_grid_.valid() &&
+        free_space_grid_.hasOccupiedBarrier(pose.translation(), other.translation()))) continue;
+    best = score;
+    nearest = frame->id;
+  }
+  return nearest;
 }
 
 int64_t WorldLocalizing::findNearestKeyframe(const Eigen::Isometry3d &pose,

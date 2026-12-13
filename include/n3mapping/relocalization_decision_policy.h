@@ -12,6 +12,8 @@
 
 namespace n3mapping {
 
+inline constexpr int kFastConfirmationFrames = 3;
+
 struct RelocalizationRanking {
   const RelocalizationHypothesis *top1 = nullptr;
   const RelocalizationHypothesis *top2 = nullptr;
@@ -28,6 +30,12 @@ struct RelocalizationRanking {
   double ratio = std::numeric_limits<double>::infinity();
   double basin_separation = 0.0;
   bool basin_separated = false;
+  bool separated_by_free_space = false;
+
+  bool hasClearVisibilityLead(double minimum_margin) const {
+    return uses_visibility_evidence && top1_consistency >= 0.65 && top1_visibility > 0.0 &&
+           (!top2 || margin >= minimum_margin);
+  }
 };
 
 struct RelocalizationDecision {
@@ -65,15 +73,20 @@ public:
            const Eigen::Isometry3d &odom_pose,
            const FreeSpaceGrid::Score& winner_free_space = {}) const;
 
+  bool separatedByFreeSpace(const RelocalizationRanking& ranking,
+                            const std::vector<RelocalizationHypothesis>& hypotheses,
+                            const FreeSpaceGrid& grid, const pcl::PointCloud<pcl::PointXYZI>& cloud,
+                            const Eigen::Isometry3d& odom_pose) const;
+  bool samePhysicalPose(const RelocalizationHypothesis *lhs,
+                        const RelocalizationHypothesis *rhs,
+                        const Eigen::Isometry3d &odom_pose) const;
+  bool samePhysicalPose(const Eigen::Isometry3d &a, const Eigen::Isometry3d &b) const;
+
 private:
   static double
   meanVisibilityEvidence(const RelocalizationHypothesis *hypothesis);
   static double
   meanVisibilityConsistency(const RelocalizationHypothesis *hypothesis);
-  bool samePhysicalPose(const RelocalizationHypothesis *lhs,
-                        const RelocalizationHypothesis *rhs,
-                        const Eigen::Isometry3d &odom_pose) const;
-
   Config config_;
 };
 

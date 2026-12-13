@@ -67,6 +67,9 @@ foreach(name
 )
   n3mapping_add_core_test(${name} LIBRARIES n3mapping_core)
 endforeach()
+if(TEST test_map_extension_route)
+  set_tests_properties(test_map_extension_route PROPERTIES TIMEOUT 180)
+endif()
 
 n3mapping_add_core_test(test_graph_solver_execution LIBRARIES n3mapping_core TBB::tbb)
 n3mapping_add_core_test(test_realtime_odometry LIBRARIES ${PCL_LIBRARIES})
@@ -98,3 +101,15 @@ endforeach()
 n3mapping_add_core_test(test_n3mapping_filter_nav_pbstream
   SOURCES ${N3MAPPING_ROOT}/test/tools/test_n3mapping_filter_nav_pbstream.cpp
   LIBRARIES n3mapping_core)
+
+if(TARGET n3mapping_relocalizability_heatmap)
+  n3mapping_add_core_test(test_grid_heatmap
+    SOURCES ${N3MAPPING_ROOT}/test/tools/test_grid_heatmap.cpp
+    LIBRARIES n3mapping_core ${JSONCPP_LIBRARIES})
+  if(TARGET test_grid_heatmap)
+    target_include_directories(test_grid_heatmap PRIVATE ${JSONCPP_INCLUDE_DIRS})
+    target_compile_definitions(test_grid_heatmap PRIVATE
+      N3MAPPING_HEATMAP_CLI="$<TARGET_FILE:n3mapping_relocalizability_heatmap>")
+    add_dependencies(test_grid_heatmap n3mapping_relocalizability_heatmap)
+  endif()
+endif()

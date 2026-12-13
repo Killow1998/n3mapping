@@ -35,16 +35,16 @@ Choose the frontend for your sensor inputs:
 | Repository | Sensor inputs | N3M `cloud_topic` | N3M `odom_topic` |
 | --- | --- | --- | --- |
 | [Killow1998/FAST_LIO](https://github.com/Killow1998/FAST_LIO) | LiDAR + IMU | `/cloud_registered_body` | `/Odometry` |
-| [Killow1998/FAST-LIVO2](https://github.com/Killow1998/FAST-LIVO2) | LiDAR + IMU + calibrated RGB camera | `/n3m_input/cloud_body` | `/n3m_input/odometry` |
+| [Killow1998/FAST-LIVO2](https://github.com/Killow1998/FAST-LIVO2) | LiDAR + IMU + calibrated RGB camera | `/cloud_body` | `/odom_fused` |
 
 For FAST-LIO, keep `publish.scan_publish_en` and
 `publish.scan_bodyframe_pub_en` enabled.
 
-The FAST-LIVO2 fork adds the two `/n3m_input/*` outputs listed above: a complete
+The FAST-LIVO2 fork pairs `/cloud_body` with `/odom_fused`: a complete
 deskewed LiDAR cloud in the IMU body frame and the final fused pose after the
 visual update, with the same acquisition timestamp. The original
 `/cloud_registered` and `/aft_mapped_to_init` topics remain available.
-`/aft_mapped_to_init` publishes the same odometry as `/n3m_input/odometry`;
+`/aft_mapped_to_init` publishes the same odometry as `/odom_fused`;
 `/cloud_registered` is a world-frame visualization cloud and, in visual mode,
 may contain only camera-visible colored points. Use the body-cloud output for
 N3M's geometric input.
@@ -158,6 +158,7 @@ tools. Keep the map and Atlas together when deploying to another machine.
 | Guide | Contents |
 | --- | --- |
 | [Build and setup](docs/getting_started.md) | Dependencies, ROS builds, configuration, Atlas preparation |
+| [Relocalization heatmaps](docs/getting_started.md#analyze-where-a-map-can-relocalize) | Preview start areas or simulate cold starts by position and heading |
 | [ROS interface](docs/ros_interface.md) | Topics, services, coordinate frames, status and timing |
 | [Logging and DDS](docs/logging.md) | Log storage, health counters, local point-cloud transport |
 | [Field testing](docs/field_testing_zh.md) | Release installation and robot testing, in Chinese |

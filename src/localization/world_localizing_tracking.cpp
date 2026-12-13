@@ -232,12 +232,10 @@ WorldLocalizing::trackLocalizationImpl(const PointCloudT::Ptr &cloud,
           config_.loaded_map_visibility_endpoint_fast_enable;
       debug_event.visibility_endpoint_fast_enabled = endpoint_fast_enabled;
       VisibilityConsistencyResult predicted_visibility;
-      bool prediction_visibility_evaluated = false;
       const auto evaluate_prediction_visibility = [&]() {
         const auto prediction_visibility_started = timing_started();
         predicted_visibility = evaluatePreparedVisibilityConsistency(
             *submap, visibility_observation, predicted_pose);
-        prediction_visibility_evaluated = true;
         if (reloc_debug_enabled) {
           debug_event.visibility_prediction_ms =
               elapsed_ms(prediction_visibility_started);
@@ -281,18 +279,27 @@ WorldLocalizing::trackLocalizationImpl(const PointCloudT::Ptr &cloud,
 
       visibility = registration_visibility;
       debug_event.visibility_selected_pose_source = "registration_endpoint";
-      const bool large_correction_loses_visibility = predicted_visibility.valid &&
+      const bool large_correction_unconfirmed = predicted_visibility.valid &&
           visibility.valid && registration_delta_translation > config_.global_map_voxel_size &&
-          predicted_visibility.consistency_ratio > visibility.consistency_ratio + 0.01;
-      if (prediction_visibility_evaluated &&
-          (large_correction_loses_visibility ||
-           registrationVisibilityRegressed(predicted_visibility, visibility))) {
-
+          predicted_visibility.evidence_log_odds > 0.0 &&
+          !registrationVisibilityRegressed(visibility, predicted_visibility);
+      const bool prefer_prediction = large_correction_unconfirmed ||
+          registrationVisibilityRegressed(predicted_visibility, visibility);
+      const bool compare_support = icp_ok && predicted_visibility.valid &&
+          predicted_visibility.evidence_log_odds > 0.0 &&
+          match_result.metric.type == small_gicp::RegistrationSetting::PLANE_ICP &&
+          prepared_target->has_refine_level && prepared_source.has_refine_cloud;
+      if (prefer_prediction || compare_support) {
+        const auto metric = prefer_prediction ? match_result.metric
+            : MatchMetric{small_gicp::RegistrationSetting::GICP,
+                          config_.icp_refine_downsampling_resolution,
+                          config_.global_map_voxel_size};
         auto predicted_match = matcher_.evaluatePreparedPose(
-            *prepared_target, prepared_source, predicted_pose,
-            match_result.metric);
-
-        if (hasValidRegistrationResult(predicted_match) &&
+            *prepared_target, prepared_source, predicted_pose, metric);
+        const bool better_supported = prefer_prediction ||
+            predicted_match.num_inliers > matcher_.evaluatePreparedPose(
+                *prepared_target, prepared_source, match_result.T_target_source, metric).num_inliers;
+        if (better_supported && hasValidRegistrationResult(predicted_match) &&
             predicted_match.fitness_score < config_.gicp_fitness_threshold &&
             predicted_match.inlier_ratio >= config_.reloc_min_inlier_ratio) {
           match_result = std::move(predicted_match);

@@ -74,6 +74,8 @@ public:
                         const std::vector<Eigen::Isometry3d>& poses);
 
     bool loaded() const { return loaded_; }
+    void prepareStructureConfidence(const std::vector<Keyframe::Ptr>& keyframes);
+    const auto& structureConfidence() const { return structure_confidence_; }
     const PointCloudT::Ptr& globalMap() const { return global_map_; }
     const std::shared_ptr<const SpatialPointBlocks>& visibilityBlocks() const { return blocks_; }
     const PointCloudMatcher::PreparedTarget& preparedTarget() const {
@@ -113,6 +115,7 @@ private:
     PointCloudMatcher& matcher_;
     bool loaded_ = false;
     PointCloudT::Ptr global_map_;
+    std::shared_ptr<const std::vector<std::uint8_t>> structure_confidence_;
     PointCloudMatcher::PreparedTarget prepared_target_;
     std::string map_sha256_;
     std::string config_sha256_;

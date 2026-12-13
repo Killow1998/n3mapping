@@ -9,11 +9,33 @@
 #include <glog/logging.h>
 
 namespace n3mapping {
-std::vector<const WorldLocalizing::RelocHypothesis*>
+namespace {
+void addVisibility(RelocalizationHypothesis& hyp, const VisibilityConsistencyResult& visibility,
+                   const Config& config, bool covers_history) {
+  if (!visibility.valid) return;
+  if (covers_history) {
+    hyp.visibility_consistency_sum = visibility.consistency_ratio;
+    hyp.visibility_evidence_sum = visibility.evidence_log_odds;
+    hyp.visibility_updates = 1;
+    return;
+  }
+  if (config.reloc_persist_hypotheses && hyp.visibility_updates >= config.reloc_temporal_window_size) {
+    const double retained_weight = 1.0 - 1.0 / hyp.visibility_updates;
+    hyp.visibility_consistency_sum *= retained_weight;
+    hyp.visibility_evidence_sum *= retained_weight;
+    --hyp.visibility_updates;
+  }
+  hyp.visibility_consistency_sum += visibility.consistency_ratio;
+  hyp.visibility_evidence_sum += visibility.evidence_log_odds;
+  ++hyp.visibility_updates;
+}
+}
+
+std::optional<std::vector<const WorldLocalizing::RelocHypothesis*>>
 WorldLocalizing::confirmRelocalization(
-    const PointCloudT::Ptr& query_cloud,
-    const Eigen::Isometry3d& odom_pose, RelocalizationObservation& observation,
-    RelocalizationPerformance& cost, bool reloc_debug_enabled) {
+    const PlaceObservation& query, const Eigen::Isometry3d& odom_pose,
+    RelocalizationObservation& observation, RelocalizationPerformance& cost,
+    bool reloc_debug_enabled) {
   std::vector<const RelocHypothesis*> currently_registered;
   const auto& prepared_query = observation.registration;
   const auto& visibility_observation = observation.visibility;
@@ -21,53 +43,103 @@ WorldLocalizing::confirmRelocalization(
                                          const Eigen::Isometry3d &pose) {
     const auto started = std::chrono::steady_clock::now();
     auto visibility = evaluatePreparedVisibilityConsistency(
-        *target.visibility_target, visibility_observation, pose, target.visibility_indices.get());
+        *target.visibility_target, visibility_observation, pose,
+        target.visibility_indices.get(), target.structure_confidence.get());
     cost.visibility_ms += std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - started).count();
     ++cost.visibility_evaluations;
     return visibility;
   };
 
-  hypothesis_manager_.advanceWindow();
-
-  std::map<int64_t, std::vector<RelocHypothesis*>> target_groups;
-  for (auto &hyp : hypothesis_manager_.hypotheses()) {
-    if (!hyp.alive)
+  auto& active = hypothesis_manager_.hypotheses();
+  const bool covers_history = query.frame_count > hypothesis_manager_.windowCount();
+  const int rejected_frames = hypothesis_manager_.persistedFrames();
+  const bool overlapping_window = !has_ever_relocalized_ &&
+      query.scale == ObservationScale::STATIONARY_AGGREGATE &&
+      query.frame_count == config_.reloc_static_agg_max_frames &&
+      rejected_frames >= config_.reloc_temporal_window_size &&
+      rejected_frames % query.frame_count != 0;
+  const auto ambiguous = [&](const RelocalizationRanking& ranking) {
+    if (!ranking.top2) return false;
+    const auto motion = hypothesis_manager_.motionBaseline(ranking.top1, odom_pose);
+    const int observations = hypothesis_manager_.windowCount() - ranking.top1->first_observation + 1;
+    const auto decision = decision_policy_.evaluate(ranking, observations,
+        hypothesis_manager_.winnerStreak(), motion, nullptr, odom_pose);
+    return decision.ambiguous && !decision.temporal_window_pending && !decision.moving_visibility_required;
+  };
+  const auto previous = decision_policy_.rank(active, odom_pose);
+  bool check_ambiguity = overlapping_window && ambiguous(previous);
+  struct Group {
+    std::vector<std::size_t> members;
+    std::shared_ptr<const PreparedRelocTarget> target;
+  };
+  std::map<int64_t, Group> target_groups;
+  for (std::size_t i = 0; i < active.size(); ++i) {
+    auto& hyp = active[i];
+    if (!hyp.alive) continue;
+    if (hyp.first_observation == hypothesis_manager_.windowCount() + 1) {
+      check_ambiguity = false;
       continue;
-
-    if (hyp.first_observation == hypothesis_manager_.windowCount())
-      continue;
-    if (config_.reloc_persist_hypotheses) hyp.cumulative_log_likelihood *= 0.9;
-    if (reloc_debug_enabled) {
-
-      hyp.last_registration_observability = {};
     }
-
-    Eigen::Isometry3d predicted_pose = hyp.T_map_odom * odom_pose;
-    int64_t nearest_kf_id = findNearestKeyframe(predicted_pose);
-    if (nearest_kf_id < 0) {
+    if (reloc_debug_enabled) hyp.last_registration_observability = {};
+    const int64_t nearest = findNearestKeyframe(hyp.T_map_odom * odom_pose);
+    if (nearest < 0) {
+      check_ambiguity = false;
+      if (config_.reloc_persist_hypotheses) hyp.cumulative_log_likelihood *= 0.9;
       hyp.cumulative_log_likelihood -= config_.reloc_hypothesis_miss_penalty;
       continue;
     }
-
-    target_groups[nearest_kf_id].push_back(&hyp);
+    target_groups[nearest].members.push_back(i);
   }
 
-  for (const auto &[nearest_kf_id, hypotheses] : target_groups) {
-    RelocTargetRequest target_request = makeRelocTargetRequest(nearest_kf_id);
-    const PreparedRelocTarget prepared_target =
-        target_provider_->getTarget(target_request);
-    std::shared_ptr<const PreparedRelocTarget> registration_target;
-    cost.target_build_ms += prepared_target.metrics.target_build_ms;
-    cost.target_prepare_ms += prepared_target.metrics.target_prepare_ms;
-    cost.target_builds += prepared_target.metrics.target_builds;
-    cost.target_preparations += prepared_target.metrics.target_preparations;
-    cost.cache_hits += prepared_target.metrics.cache_hit;
-    cost.cache_misses += prepared_target.metrics.cache_miss;
-    cost.effective_cache_max_bytes = prepared_target.metrics.effective_max_bytes;
-    cost.effective_cache_max_entries = prepared_target.metrics.effective_max_entries;
-    for (auto *hypothesis : hypotheses) {
-      auto &hyp = *hypothesis;
+  const auto prepare_target = [&](int64_t nearest) {
+    auto target = std::make_shared<const PreparedRelocTarget>(
+        target_provider_->getTarget(makeRelocTargetRequest(nearest)));
+    const auto& metrics = target->metrics;
+    cost.target_build_ms += metrics.target_build_ms;
+    cost.target_prepare_ms += metrics.target_prepare_ms;
+    cost.target_builds += metrics.target_builds;
+    cost.target_preparations += metrics.target_preparations;
+    cost.cache_hits += metrics.cache_hit;
+    cost.cache_misses += metrics.cache_miss;
+    cost.effective_cache_max_bytes = metrics.effective_max_bytes;
+    cost.effective_cache_max_entries = metrics.effective_max_entries;
+    return target;
+  };
+  std::vector<VisibilityConsistencyResult> predictions;
+  if (check_ambiguity) {
+    observation.prepareVisibility(query.cloud, config_, cost);
+    auto projected = active;
+    predictions.resize(active.size());
+    for (auto& [nearest, group] : target_groups) {
+      group.target = prepare_target(nearest);
+      if (!group.target->hasVisibility()) {
+        check_ambiguity = false;
+        continue;
+      }
+      for (auto i : group.members) {
+        auto& hyp = projected[i];
+        predictions[i] = hypothesis_visibility(*group.target, hyp.T_map_odom * odom_pose);
+        if (!predictions[i].valid) check_ambiguity = false;
+        addVisibility(hyp, predictions[i], config_, covers_history);
+      }
+    }
+    const auto current = decision_policy_.rank(projected, odom_pose);
+    if (check_ambiguity && current.top1 == &projected[previous.top1 - active.data()] &&
+        current.top2 == &projected[previous.top2 - active.data()] && ambiguous(current)) {
+      VLOG(1) << "[Reloc/Overlap] unresolved pair=" << current.top1->seed_match_id
+              << "," << current.top2->seed_match_id << " margin=" << current.margin;
+      return std::nullopt;
+    }
+  }
+
+  hypothesis_manager_.advanceWindow();
+  for (auto& [nearest_kf_id, group] : target_groups) {
+    if (!group.target) group.target = prepare_target(nearest_kf_id);
+    const auto& prepared_target = *group.target;
+    for (auto i : group.members) {
+      auto& hyp = active[i];
+      if (config_.reloc_persist_hypotheses) hyp.cumulative_log_likelihood *= 0.9;
       const Eigen::Isometry3d predicted_pose = hyp.T_map_odom * odom_pose;
       ++cost.hypotheses;
       if (!prepared_target.hasVisibility()) {
@@ -75,9 +147,9 @@ WorldLocalizing::confirmRelocalization(
         continue;
       }
 
-      observation.prepare(query_cloud, matcher_, config_, cost);
-      const auto predicted_visibility =
-          hypothesis_visibility(prepared_target, predicted_pose);
+      observation.prepare(query.cloud, matcher_, config_, cost);
+      const auto predicted_visibility = predictions.empty()
+          ? hypothesis_visibility(prepared_target, predicted_pose) : predictions[i];
       MatchResult mr;
       MatchResult checked_prediction;
       bool optimized = false;
@@ -87,7 +159,15 @@ WorldLocalizing::confirmRelocalization(
         const bool refine_from_moving_seed =
             motion.translation > config_.reloc_static_agg_max_translation ||
             motion.rotation > config_.reloc_static_agg_max_rotation;
-        if (!refine_from_moving_seed && observations < std::min(3, config_.reloc_temporal_window_size)) {
+        const bool weak_alternative =
+            &hyp != previous.top1 && &hyp != previous.top2 &&
+            hyp.visibility_updates > 0 && hyp.visibility_evidence_sum <= 0.0 &&
+            predicted_visibility.valid && predicted_visibility.evidence_log_odds <= 0.0;
+        const bool check_prediction = weak_alternative ||
+            (refine_from_moving_seed
+                 ? hyp.geometry_proposal && observations < config_.reloc_temporal_window_size
+                 : observations < std::min(kFastConfirmationFrames, config_.reloc_temporal_window_size));
+        if (check_prediction) {
           const auto started = std::chrono::steady_clock::now();
           mr = matcher_.evaluatePreparedPose(*prepared_target.registration_target,
                                              prepared_query, predicted_pose, hyp.metric);
@@ -181,21 +261,26 @@ WorldLocalizing::confirmRelocalization(
         hyp.alive = false;
         continue;
       }
-      hyp.cumulative_log_likelihood +=
-          computeTrackLogLikelihood(mr, predicted_pose);
-      hyp.num_updates += 1;
       const bool current_geometry_valid = evaluateRelocMatchQuality(mr, config_).accepted;
+      const bool changed_place = current_geometry_valid && selected_registration_endpoint &&
+          !decision_policy_.samePhysicalPose(predicted_pose, selected_pose);
+      if (changed_place) {
+        hyp = RelocHypothesis{};
+        hyp.first_observation = hypothesis_manager_.windowCount();
+        hyp.first_odom_pose = odom_pose;
+        hyp.seed_match_id = findNearestKeyframe(selected_pose);
+      }
+      hyp.cumulative_log_likelihood += changed_place
+          ? computeRelocLogLikelihood({}, mr) : computeTrackLogLikelihood(mr, predicted_pose);
+      ++hyp.num_updates;
       if (current_geometry_valid) {
         if (current_registration_converged) {
           currently_registered.push_back(&hyp);
-          if (!registration_target)
-            registration_target = std::make_shared<const PreparedRelocTarget>(prepared_target);
-          hyp.current_registration_target = registration_target;
+          hyp.current_registration_target = group.target;
         }
         hyp.T_map_odom = selected_pose * odom_pose.inverse();
-        hyp.metric = mr.metric;
-        hyp.last_registration_information = mr.information;
-        hyp.last_match_id = nearest_kf_id;
+        hyp.recordRegistration(mr);
+        hyp.last_match_id = changed_place ? hyp.seed_match_id : nearest_kf_id;
         hyp.converged_updates += 1;
 
         const bool information_at_selected_pose =
@@ -223,10 +308,6 @@ WorldLocalizing::confirmRelocalization(
         hyp.last_rot_info_min = re(0);
         hyp.last_rot_info_marginal_min = rm(0);
         hyp.last_trans_info_min = te(0);
-        hyp.last_iterations = static_cast<int>(mr.iterations);
-        hyp.last_termination = static_cast<int>(mr.termination);
-        hyp.last_inlier_ratio = mr.inlier_ratio;
-        hyp.last_fitness = mr.fitness_score;
         hyp.last_pose_is_refined = selected_registration_endpoint;
         hyp.last_production_quality = production_quality;
         if (reloc_debug_enabled) {
@@ -250,18 +331,7 @@ WorldLocalizing::confirmRelocalization(
                  hyp.cumulative_log_likelihood < -config_.reloc_hypothesis_miss_penalty) {
         hyp.alive = false;
       }
-      if (selected_visibility.valid) {
-        if (config_.reloc_persist_hypotheses &&
-            hyp.visibility_updates >= config_.reloc_temporal_window_size) {
-          const double retained_weight = 1.0 - 1.0 / hyp.visibility_updates;
-          hyp.visibility_consistency_sum *= retained_weight;
-          hyp.visibility_evidence_sum *= retained_weight;
-          --hyp.visibility_updates;
-        }
-        hyp.visibility_consistency_sum += selected_visibility.consistency_ratio;
-        hyp.visibility_evidence_sum += selected_visibility.evidence_log_odds;
-        hyp.visibility_updates += 1;
-      }
+      addVisibility(hyp, selected_visibility, config_, covers_history);
     }
   }
   return currently_registered;

@@ -157,7 +157,8 @@ RelocalizationCandidateEvaluator::evaluate(
     const auto visibility = [&](const Eigen::Isometry3d &pose) {
       const auto start = std::chrono::steady_clock::now();
       auto result = evaluatePreparedVisibilityConsistency(*target, visibility_observation, pose,
-          prepared_target.visibility_indices.get());
+          prepared_target.visibility_indices.get(),
+          prepared_target.structure_confidence.get());
       cost.visibility_ms += std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - start).count();
       ++cost.visibility_evaluations;

@@ -22,6 +22,7 @@ struct VisibilityConsistencyOptions {
   double max_angular_resolution_deg = 4.0;
 
   bool occlusion_aware = false;
+  bool weight_by_range = false;
 };
 
 struct VisibilityConsistencyResult {
@@ -92,7 +93,8 @@ VisibilityConsistencyResult evaluatePreparedVisibilityConsistency(
     const pcl::PointCloud<pcl::PointXYZI> &map_cloud,
     const PreparedVisibilityObservation &observation,
     const Eigen::Isometry3d &T_map_lidar,
-    const std::vector<std::uint32_t> *indices = nullptr);
+    const std::vector<std::uint32_t> *indices = nullptr,
+    const std::vector<std::uint8_t> *structure_confidence = nullptr);
 
 VisibilityConsistencyResult evaluateVisibilityConsistency(
     const pcl::PointCloud<pcl::PointXYZI> &map_cloud,

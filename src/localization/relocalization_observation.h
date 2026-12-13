@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <glog/logging.h>
 #include "../registration/point_cloud_sampling.h"
 #include "../registration/compact_kdtree_builder.h"
@@ -16,6 +17,24 @@ namespace n3mapping {
 struct RelocalizationObservation {
   PointCloudMatcher::PreparedSource registration;
   PreparedVisibilityObservation visibility;
+  std::optional<double> atlas_viewpoint_span;
+
+  void prepareVisibility(const PointCloudMatcher::PointCloudT::Ptr& cloud, const Config& config,
+                         RelocalizationPerformance& cost) {
+    if (!visibility.ranges.empty()) return;
+    const auto started = std::chrono::steady_clock::now();
+    auto options = visibilityOptionsFromConfig(config);
+    double spacing = options.range_tolerance_m;
+    if (atlas_viewpoint_span) {
+      const double voxel = std::max(config.global_map_voxel_size, config.gicp_downsampling_resolution);
+      spacing = std::hypot(voxel, *atlas_viewpoint_span);
+      options.weight_by_range = true;
+    }
+    visibility = prepareVisibilityObservation(*cloud, options, spacing);
+    ++cost.visibility_preparations;
+    cost.visibility_prepare_ms = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - started).count();
+  }
 
   void prepare(const PointCloudMatcher::PointCloudT::Ptr& cloud,
                PointCloudMatcher& matcher, const Config& config,
@@ -46,14 +65,10 @@ struct RelocalizationObservation {
           registration_detail::CompactKdTreeBuilder<small_gicp::KdTreeBuilderOMP>(
               *registration.refine_cloud, true, config.num_threads));
     }
-    const auto visibility_started = std::chrono::steady_clock::now();
-    visibility = prepareVisibilityObservation(*cloud, visibilityOptionsFromConfig(config));
     cost.source_preparations = 1;
-    cost.visibility_preparations = 1;
     cost.source_prepare_ms = std::chrono::duration<double, std::milli>(
-        visibility_started - source_started).count();
-    cost.visibility_prepare_ms = std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now() - visibility_started).count();
+        std::chrono::steady_clock::now() - source_started).count();
+    prepareVisibility(cloud, config, cost);
     prepared_ = true;
     VLOG(1) << "[RelocQueryCost] source_preparations=1 source_prepare_ms="
             << cost.source_prepare_ms << " visibility_preparations=1 visibility_prepare_ms="

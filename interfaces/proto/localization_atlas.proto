@@ -16,6 +16,8 @@ message LocalizationAtlasData {
     string loop_descriptor_config = 16;
     repeated LocalizationAtlasLoopDescriptor loop_descriptors = 17;
     double shared_refine_resolution = 18;
+    string structure_confidence_config = 19;
+    bytes structure_confidence = 20;
 }
 
 message LocalizationAtlasPlace {

@@ -18,6 +18,7 @@ struct PreparedRelocTarget;
 struct RelocalizationHypothesis {
 
   bool tracking_proposal = false;
+  bool geometry_proposal = false;
 
   int first_observation = 1;
   Eigen::Isometry3d first_odom_pose = Eigen::Isometry3d::Identity();
@@ -46,6 +47,15 @@ struct RelocalizationHypothesis {
   double last_fitness = 0.0;
   RegistrationObservability last_registration_observability;
   std::shared_ptr<const PreparedRelocTarget> current_registration_target;
+
+  void recordRegistration(const MatchResult& match) {
+    metric = match.metric;
+    last_registration_information = match.information;
+    last_inlier_ratio = match.inlier_ratio;
+    last_fitness = match.fitness_score;
+    last_iterations = static_cast<int>(match.iterations);
+    last_termination = static_cast<int>(match.termination);
+  }
 };
 
 struct WinnerStability {

@@ -20,7 +20,8 @@ void WorldLocalizing::appendTrackingRecovery(
   const auto visibility = [&](const Eigen::Isometry3d& pose) {
     const auto start = std::chrono::steady_clock::now();
     const auto result = evaluatePreparedVisibilityConsistency(
-        *localization_atlas_->globalMap(), observation.visibility, pose, crop.get());
+        *localization_atlas_->globalMap(), observation.visibility, pose, crop.get(),
+        localization_atlas_->structureConfidence().get());
     cost.visibility_ms += std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - start).count();
     ++cost.visibility_evaluations;
@@ -51,13 +52,13 @@ void WorldLocalizing::appendTrackingRecovery(
   hyp.tracking_proposal = true;
   hyp.seed_match_id = hyp.last_match_id = anchor;
   hyp.T_map_odom = match.T_target_source * odom_pose.inverse();
-  hyp.metric = match.metric;
-  hyp.last_registration_information = match.information;
+  hyp.recordRegistration(match);
   auto registration_target = std::make_shared<PreparedRelocTarget>();
   registration_target->registration_target =
       std::make_shared<const PointCloudMatcher::PreparedTarget>(localization_atlas_->preparedTarget());
   registration_target->visibility_target = localization_atlas_->globalMap();
   registration_target->visibility_indices = crop;
+  registration_target->structure_confidence = localization_atlas_->structureConfidence();
   hyp.current_registration_target = std::move(registration_target);
   hyp.cumulative_log_likelihood = computeTrackLogLikelihood(match, predicted);
   hyp.num_updates = hyp.converged_updates = hyp.visibility_updates = 1;

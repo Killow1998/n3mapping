@@ -213,6 +213,8 @@ bool WorldLocalizing::loadLocalizationAtlas(const std::string &map_path,
               << " serialize_ms=" << stats.serialize_ms;
     rebuild.succeed();
   }
+  if (!localization_atlas_->structureConfidence())
+    localization_atlas_->prepareStructureConfidence(keyframe_manager_.getAllKeyframes());
   DescriptorSearchPerformance index_cost;
   const auto *catalog = localization_atlas_->placeCatalog();
   if (catalog) {

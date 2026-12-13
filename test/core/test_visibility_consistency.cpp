@@ -257,12 +257,18 @@ TEST(VisibilityConsistencyTest, AngularLookupKeepsOriginalRoundingAtEveryBinBoun
       const int count = std::ceil((azimuth ? 360.0 : 180.0) / resolution);
       const double offset = azimuth ? 180.0 : 90.0;
       const visibility_detail::AngularBinLookup bins(offset, resolution, count, azimuth);
-      for (int i = 0; i < count; ++i) {
-        const double boundary = (i * resolution - offset) * M_PI / 180.0;
+      const visibility_detail::AngularBinLookup interpolated(offset, resolution, count, azimuth, true);
+      for (int i = 0; i < 2 * count; ++i) {
+        const double boundary = (i * 0.5 * resolution - offset) * M_PI / 180.0;
         for (const double delta : {-1e-12, 0.0, 1e-12}) {
           const double y = std::sin(boundary + delta);
           const double x = std::cos(boundary + delta);
-          ASSERT_EQ(bins(y, x), referenceAngularBin(y, x, resolution, azimuth));
+          const int expected = referenceAngularBin(y, x, resolution, azimuth);
+          ASSERT_EQ(bins(y, x), expected);
+          int lower;
+          ASSERT_EQ(interpolated(y, x, &lower), expected);
+          const double angle = std::atan2(y, x) * 180.0 / M_PI + offset;
+          ASSERT_EQ(lower, std::floor(angle / resolution - 0.5));
         }
       }
     }

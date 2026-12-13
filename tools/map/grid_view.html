@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N3Mapping · 重定位热力图</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 system-ui,sans-serif;color:#1b3039;background:#f4f6f8}
+header,nav,.legend,.row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header{background:#122e40;color:white;padding:18px 3vw}
+header b{color:#75dfc2;font-weight:600;letter-spacing:.04em}
+h1{font-size:19px;line-height:1.3;margin:0 auto 0 0}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;margin:2vw 3vw}
+section,aside{border:1px solid #d8e0e5;background:white;border-radius:11px;overflow:hidden}
+nav,.legend,aside{padding:16px 20px}
+nav{gap:12px}
+button,select{font:inherit;color:inherit;border:1px solid #c7d4da;background:white;border-radius:6px;padding:5px 10px;cursor:pointer}
+button:hover{background:#edf4f5}
+label{cursor:pointer;white-space:nowrap}
+[hidden]{display:none!important}
+input{accent-color:#007666}
+.switch{display:flex;background:#eef3f4;border-radius:8px;padding:3px}
+.switch button{border:none;background:none;line-height:1.4;color:#526b76}
+.switch button[aria-pressed=true]{color:#045e53;background:white;box-shadow:0 1px 3px #1b303922}
+#fit{margin-left:auto}
+canvas{width:100%;height:clamp(430px,68vh,1150px);display:block;background:#f5f8fa;cursor:crosshair;touch-action:none}
+.legend{font-size:13px;gap:12px;color:#526b76}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px}
+.legend .ramp{width:124px;height:9px}
+.legend .risk{border-radius:50%;background:#c52248;border:1px solid white;box-shadow:0 0 0 1px #c5224822}
+#mode{margin-left:auto}
+.row{justify-content:space-between;gap:5px}
+small,footer,p{font-size:13px;color:#596f7c}
+small{display:block}
+strong{font-size:29px;font-variant-numeric:tabular-nums;font-weight:600}
+h2{font-size:16px;font-weight:600;margin:0 0 10px}
+hr{border:none;border-top:1px solid #e2e8eb;margin:20px 0}
+table{width:100%;text-align:right;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:6px 0;border-bottom:1px solid #ebf0f2}
+th{font-size:12px;font-weight:500;color:#596f7c}
+th:first-child,td:first-child{text-align:left}
+.wrong{color:#be2148}.correct{color:#037865}
+footer{margin:0 3vw 20px}
+@media(max-width:920px){main{grid-template-columns:1fr}nav{gap:8px}canvas{height:54vh}}
+</style>
+<header><b>N3Mapping</b><h1>重定位热力图　<span id="tier"></span></h1><span id="settings"></span></header>
+<main>
+<section>
+  <nav>
+    <select id="level" aria-label="地图区域"></select>
+    <select id="metric" aria-label="评估标准"><option value="correct">正确锁定率</option><option value="strict">10 cm 内锁定率</option><option value="support">最弱几何支撑</option></select>
+    <label id="refineControl" hidden><input type="checkbox" id="refine" checked> 局部加密</label>
+    <div class="switch" role="group" aria-label="颜色过渡">
+      <button id="blend" aria-pressed="true">平滑</button>
+      <button id="raw" aria-pressed="false">原始栅格</button>
+    </div>
+    <label><input type="checkbox" id="samples"> 采样点</label>
+    <label><input type="checkbox" id="path"> 关键帧</label>
+    <button id="fit">适应视图</button>
+  </nav>
+  <canvas aria-label="地面重定位热力图"></canvas>
+  <div class="legend"><span id="low"></span><i class="ramp"></i><span id="high"></span>
+    <span id="risks"><i class="risk"></i> 曾误锁　<i class="risk" style="background:#ec942b"></i> 未锁定</span>
+    <i style="background:#bac4cc"></i>观测不足
+    <i style="background:#7b909d"></i>结构点
+    <span id="mode"></span>
+  </div>
+</section>
+<aside>
+  <h2>当前区域</h2>
+  <div class="row" id="stats"></div>
+  <p id="summary"></p><hr>
+  <h2>采样详情</h2>
+  <div id="detail"></div>
+  <hr><small id="method"></small>
+</aside>
+</main>
+<footer>颜色仅在有支撑的区域过渡，空白处未评估。地面观测仅用于选点，不代表机器人可通行。</footer>
+<script>
+const el = id => document.getElementById(id);
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const fast = study.schema==='n3mapping_ground_preview_v1';
+const terrain = study.surface;
+el('tier').textContent=fast?'快速预览':'精确验证';
+el('risks').hidden=fast;
+if(fast)el('metric').replaceChildren(new Option('地图内相对排名','rank'),new Option('平面约束','geometry'));
+if(study.custom_sites && !terrain){
+  el('blend').parentElement.hidden=true;
+  el('samples').parentElement.hidden=true;
+}
+if(terrain){
+  el('samples').checked=true;
+  el('raw').textContent='仅采样点';
+  el('blend').textContent='支撑面';
+}
+const adaptive = study.refined_cell_size_m !== undefined;
+el('refineControl').hidden = !adaptive;
+let size = study.cell_size_m;
+const spacing = cell => cell.refined ? study.refined_cell_size_m : study.cell_size_m;
+const percent = (n,d) => d ? (100*n/d).toFixed(0)+'%' : '—';
+const strictCount = c => c.trials.filter(t=> t.outcome==='correct' && t.position_error_m<=0.1).length;
+const count = c => el('metric').value==='strict' ? strictCount(c) : c.correct;
+const palette = ['#dc7440','#f5ce83','#8ad6bf','#249aab','#4856ad'];
+const mean = v=>v.reduce((a,b)=>a+b,0)/v.length;
+function value(c){
+  if(fast)return el('metric').value==='rank'?c.rank_fraction:Math.min(1,mean(c.planar_support)/.30);
+  if(!c.evaluated)return null;
+  if(el('metric').value==='support'){
+    if(c.unlocked||c.wrong)return 0;
+    const scores=c.trials.filter(t=>t.outcome==='correct').map(t=>t.minimum_directional_support);
+    if(scores.some(v=>v==null)||!scores.length)return null;
+    return Math.max(0,Math.min(1,(Math.min(...scores)-.55)/.4));
+  }
+  return count(c)/c.evaluated;
+}
+function paintColor(t){
+  if(t==null)return '#bac4cc';
+  const k=Math.max(0,Math.min(1,t))*(colors.length-1);
+  const j=Math.min(Math.floor(k),colors.length-2);
+  return 'rgb('+colors[j].map((v,i)=>Math.round(v+(colors[j+1][i]-v)*(k-j))).join(',')+')';
+}
+document.querySelector('.ramp').style.background='linear-gradient(90deg,'+palette.join(',')+')';
+const colors = palette.map(hex=>hex.slice(1).match(/../g).map(s=>parseInt(s,16)));
+el('settings').textContent = (terrain ? terrain.resolution_m+' m 支撑面' : study.custom_sites ? '指定采样点' : size+' m 栅格')+' · '+study.headings+' 个朝向'+
+  (adaptive ? '　加密至 '+study.refined_cell_size_m+' m · '+study.refined_headings+' 个朝向' : '')+
+  '　遮挡 '+study.mask_deg+'°';
+el('method').textContent = fast ?
+  '按水平结构约束、与已记录视角的距离和远处轮廓相似程度排序。没有运行配准，排名不代表成功率。' :
+  '地图衍生的静止模拟。每个朝向独立启动，最多 '+study.max_frames+' 帧。首次锁定误差超过 '
+  + Math.round(study.position_limit_m*100)+' cm 或 '+study.rotation_limit_deg+'° 计为误锁。未锁定计入分母，观测不足单列。';
+const levels = [], regions=new Map();
+study.cells.forEach((c,i)=>c.id=i);
+if(study.regions){
+  study.regions.forEach((name,i)=>{
+    if(!regions.has(name))regions.set(name,[]);
+    regions.get(name).push(study.cells[i]);
+  });
+  for(const layer of regions.values())levels.push(layer.sort((a,b)=>a.z-b.z));
+}else for(const cell of study.cells.slice().sort((a,b)=>a.z-b.z)){
+  let layer = levels[levels.length-1];
+  if(!layer || cell.z - layer[0].z > 1.3) levels.push(layer=[]);
+  layer.push(cell);
+}
+for(const [i,layer] of levels.entries()){
+  const height = layer[Math.floor(layer.length/2)].z;
+  const label=study.regions?study.regions[layer[0].id]:'第 '+(i+1)+' 层 · '+height.toFixed(2)+' m';
+  el('level').add(new Option(label+'  ·  '+layer.length+' 点',i));
+}
+let cells, selected, scale, cx, cy, w, h, points, anchors, parentRisks;
+let smooth=true, surface;
+function projectSurface(){
+  const ids=new Set(cells.map(c=>c.id));
+  const step=terrain?.resolution_m || size;
+  const tiles=terrain?.tiles.filter(t=>ids.has(t[2])) || [];
+  let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity;
+  function include(x,y){
+    left=Math.min(left,x);right=Math.max(right,x);
+    bottom=Math.min(bottom,y);top=Math.max(top,y);
+  }
+  for(const [x,y] of tiles)include(x,y);
+  for(const c of cells)include(Math.floor(c.x/step),Math.floor(c.y/step));
+  const texture=document.createElement('canvas');
+  texture.width=right-left+1;texture.height=top-bottom+1;
+  const paint=texture.getContext('2d');
+  if(smooth){
+    const values=study.cells.map(value);
+    for(const tile of tiles){
+      let sum=0, weight=0;
+      if(values[tile[2]]!=null){
+        for(let j=2;j<tile.length;j+=2){
+          const v=values[tile[j]];
+          if(v==null)continue;
+          sum+=v*tile[j+1];weight+=tile[j+1];
+        }
+      }
+      paint.fillStyle=paintColor(weight?sum/weight:null);
+      paint.fillRect(tile[0]-left,top-tile[1],1,1);
+    }
+  }
+  surface={texture,left:left*step,top:(top+1)*step,width:texture.width*step,height:texture.height*step};
+  el('mode').textContent=smooth && tiles.length ? tiles.length+' 格支撑面 · 点击查看最近采样点':'逐点原值';
+}
+function buildSurface(){
+  if(study.custom_sites)return projectSurface();
+  const grid=new Map();
+  let left=Infinity, right=-Infinity, top=-Infinity, bottom=Infinity;
+  for(const sample of cells){
+    const span=Math.round(spacing(sample)/size);
+    const offsets=span===1 ? [0] : [-size/2,size/2];
+    for(const dx of offsets)for(const dy of offsets){
+      const cell=span===1 ? sample : {...sample,x:sample.x+dx,y:sample.y+dy};
+      const x=Math.floor(cell.x/size), y=Math.floor(cell.y/size);
+      grid.set(x+','+y,cell);
+      left=Math.min(x,left);right=Math.max(x,right);
+      bottom=Math.min(y,bottom);top=Math.max(y,top);
+    }
+  }
+  const cols=right-left+1, rows=top-bottom+1;
+  const step=smooth ? 1+2*Math.min(10,Math.floor(1536/Math.max(cols,rows))) : 1;
+  const texture=document.createElement('canvas');
+  texture.width=cols*step;texture.height=rows*step;
+  const paint=texture.getContext('2d');
+  const raster=paint.createImageData(texture.width,texture.height);
+  const walls=new Set(points.map(([x,y])=>[x*8,y*8].join(',')));
+  const rate=new Map();
+  for(const c of grid.values()){
+    const v=value(c);
+    if(v!=null)rate.set(c,v);
+  }
+  const adjacent=(a,b)=>rate.has(b) && Math.abs(a.z-b.z)<=.12 &&
+    !walls.has(Math.round((a.x+b.x)*4)+','+Math.round((a.y+b.y)*4));
+  for(const [cell,center] of rate){
+    const x=Math.floor(cell.x/size), y=Math.floor(cell.y/size);
+    const start=((top-y)*step*texture.width+(x-left)*step)*4;
+    const quadrants=[];
+    for(const dy of [1,-1]){
+      for(const dx of [-1,1]){
+        const side=grid.get((x+dx)+','+y), end=grid.get(x+','+(y+dy));
+        const corner=grid.get((x+dx)+','+(y+dy));
+        const horizontal=adjacent(cell,side), vertical=adjacent(cell,end);
+        const samples=[center];
+        if(horizontal)samples.push(rate.get(side));
+        if(vertical)samples.push(rate.get(end));
+        if((horizontal && adjacent(side,corner)) || (vertical && adjacent(end,corner)))
+          samples.push(rate.get(corner));
+        quadrants.push({
+          across:horizontal ? (center+rate.get(side))/2 : center,
+          along:vertical ? (center+rate.get(end))/2 : center,
+          corner:samples.reduce((a,b)=>a+b)/samples.length,
+          outerX:!side, outerY:!end
+        });
+      }
+    }
+    for(let row=0;row<step;row++){
+      const v=(2*row+1)/step-1;
+      for(let col=0;col<step;col++){
+        const u=(2*col+1)/step-1;
+        const q=quadrants[(v>0?2:0)+(u>0?1:0)];
+        const sx=u*u*(1.5-.5*Math.abs(u)), sy=v*v*(1.5-.5*Math.abs(v));
+        const a=center+(q.across-center)*sx, b=q.along+(q.corner-q.along)*sx;
+        const t=(a+(b-a)*sy)*(colors.length-1);
+        const index=Math.min(Math.floor(t),colors.length-2);
+        const offset=start+4*(row*texture.width+col);
+        for(let i=0;i<3;i++){
+          raster.data[offset+i]=colors[index][i]+(colors[index+1][i]-colors[index][i])*(t-index);
+        }
+        const border=Math.hypot(q.outerX ? Math.max(0,Math.abs(u)-.4) : 0,
+                                q.outerY ? Math.max(0,Math.abs(v)-.4) : 0);
+        raster.data[offset+3]=255*Math.min(1,4*(.6-border));
+      }
+    }
+  }
+  paint.putImageData(raster,0,0);
+  paint.fillStyle='#bac4cc';
+  for(const c of grid.values()){
+    if(!rate.has(c))paint.fillRect((Math.floor(c.x/size)-left)*step,(top-Math.floor(c.y/size))*step,step,step);
+  }
+  surface={texture,left:left*size,top:(top+1)*size,width:cols*size,height:rows*size};
+  el('mode').textContent=smooth?'相邻格插值 · 点击看原值':'逐格显示原值';
+}
+function pick(cell){
+  selected = cell;
+  if(!cell){
+    el('detail').textContent = '点击地图查看采样详情。拖动平移，滚轮缩放。';
+  }else if(fast){
+    const rank=(100*cell.rank_fraction).toFixed(1);
+    const anchor=cell.nearest_anchor_m==null?'无邻近视角':cell.nearest_anchor_m.toFixed(2)+' m';
+    const contrast=cell.profile_contrast==null?'无远处对照':cell.profile_contrast.toFixed(3);
+    el('detail').innerHTML='<p>'+[cell.x,cell.y,cell.z].map(v=>v.toFixed(2)).join('，')+' m</p>'+
+      '<b>几何评分超过 '+rank+'% 的采样点</b><p>最近关键帧　'+anchor+'<br>轮廓区分度　'+contrast+'</p>'+
+      '<table><tr><th>朝向</th><th>平面约束</th></tr>'+cell.planar_support.map((v,i)=>
+        '<tr><td>'+Math.round(360*i/study.headings)+'°</td><td>'+v.toFixed(3)+'</td></tr>').join('')+'</table>';
+  }else{
+    const labels = {correct:'正确',wrong:'误锁',unlocked:'未锁',insufficient:'不足'};
+    let table = '<p>位置 (m)　'+[cell.x,cell.y,cell.z].map(n=>n.toFixed(3)).join('，')+'</p>'+
+        '<table><tr><th>朝向</th><th>结果</th><th>帧数</th><th>位置</th><th>角度</th></tr>';
+    for(const t of cell.trials){
+      const locked = t.position_error_m!=null;
+      table += '<tr><td>'+t.yaw_deg.toFixed(0)+'°</td><td class="'+t.outcome+'">'+labels[t.outcome]+
+        '</td><td>'+(t.frames || '—')+'</td><td>'+(locked ? (100*t.position_error_m).toFixed(1)+' cm':'—')+
+        '</td><td>'+(locked ? t.rotation_error_deg.toFixed(1)+'°':'—')+'</td></tr>';
+    }
+    const support=cell.trials.map(t=>t.minimum_directional_support).filter(v=>v!=null);
+    el('detail').innerHTML=table+'</table><p>'+cellSummary(cell)+'</p>'+
+      (support.length?'<small>已锁定朝向最弱支撑　'+Math.min(...support).toFixed(3)+'</small>':'');
+  }
+  draw();
+}
+function cellSummary(cell){
+  const result=cell.evaluated ? count(cell)+' / '+cell.evaluated+' 次符合标准' : '观测不足';
+  return result+(cell.wrong?'　<span class="wrong">误锁 '+cell.wrong+' 次</span>':'');
+}
+function draw(){
+  const X=x=>w/2+(x-cx)*scale, Y=y=>h/2-(y-cy)*scale;
+  ctx.clearRect(0,0,w,h);
+  ctx.fillStyle='#7b909d';
+  const d=Math.max(1,scale/8);
+  for(const [x,y] of points)ctx.fillRect(X(x)-d/2,Y(y)-d/2,d,d);
+  ctx.imageSmoothingEnabled=smooth;
+  ctx.drawImage(surface.texture,X(surface.left),Y(surface.top),surface.width*scale,surface.height*scale);
+  if(el('path').checked){
+    for(const [x,y] of anchors){
+      ctx.beginPath();ctx.arc(X(x),Y(y),2.4,0,Math.PI*2);
+      ctx.fillStyle='#172d40';ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=1;ctx.stroke();
+    }
+  }
+  for(const c of parentRisks){
+    ctx.beginPath();ctx.arc(X(c.x),Y(c.y),Math.max(2,Math.min(6,size*scale*.45)),0,Math.PI*2);
+    ctx.strokeStyle='white';ctx.lineWidth=3.5;ctx.stroke();
+    ctx.strokeStyle='#c52248';ctx.lineWidth=1.75;ctx.stroke();
+  }
+  for(const c of cells){
+    const marker=c.wrong?'#c52248':c.unlocked?'#ec942b':null;
+    if(!marker && !el('samples').checked && !(study.custom_sites && (!terrain || !smooth)))continue;
+    const radius=Math.max(1.5,Math.min(5,spacing(c)*scale*.26));
+    ctx.beginPath();ctx.arc(X(c.x),Y(c.y),radius,0,Math.PI*2);
+    ctx.fillStyle=marker || paintColor(value(c));ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=Math.min(1.4,radius*.4);ctx.stroke();
+  }
+  if(selected){
+    const tile=spacing(selected)*scale;
+    ctx.beginPath();ctx.rect(X(selected.x)-tile/2,Y(selected.y)-tile/2,tile,tile);
+    ctx.strokeStyle='white';ctx.lineWidth=4;ctx.stroke();
+    ctx.strokeStyle='#102835';ctx.lineWidth=2;ctx.stroke();
+  }
+  const m=Math.pow(2,Math.floor(Math.log2(100/scale)));
+  ctx.fillStyle='#142c37';ctx.font='12px system-ui';
+  ctx.fillRect(20,h-20,m*scale,2);ctx.fillText(+m.toPrecision(3)+' m',20,h-26);
+  ctx.fillText('↑ Y     X →',w-92,h-20);
+}
+function fit(){
+  cx=surface.left+surface.width/2;cy=surface.top-surface.height/2;
+  scale=Math.min(w/(surface.width+3),h/(surface.height+3))*.92;
+}
+function refresh(resetView=false){
+  const total=f=>cells.reduce((a,c)=>a+f(c),0);
+  const isSupport=el('metric').value==='support';
+  const geometry=el('metric').value==='geometry';
+  el('low').textContent=fast?(geometry?'0':'弱'):isSupport?'≤ 0.55':'0%';
+  el('high').textContent=fast?(geometry?'≥ 0.30':'强'):isSupport?'≥ 0.95':'100%';
+  if(fast){
+    const weak=total(c=>c.rank_fraction<.1?1:0);
+    el('stats').innerHTML='<div><small>采样位置</small><strong>'+cells.length+'</strong></div>'+
+      '<div><small>全图后 10%</small><strong>'+weak+'</strong></div>';
+    el('summary').textContent='暖色代表较弱的几何条件，建议优先做精确验证。';
+  }else{
+    const n=total(c=>c.evaluated), wrong=total(c=>c.wrong), ok=total(count);
+  el('stats').innerHTML=[['正确锁定',percent(total(c=>c.correct),n)],['10 cm 内',percent(total(strictCount),n)],['误锁',wrong]]
+    .map(([label,v])=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>').join('');
+  el('summary').textContent=ok+' / '+n+' 次符合所选标准，'+total(c=>c.unlocked)+' 次未锁定，'+
+    (total(c=>c.trials.length)-n)+' 次观测不足。'+
+    (size<study.cell_size_m ? '其中 '+total(c=>c.refined ? 1 : 0)+' 个加密格。统计按当前显示的试次计算。' : '')+
+    (parentRisks.length ? '空心红圈标出原始栅格中曾误锁的 '+parentRisks.length+' 处。' : '');
+  if(isSupport)el('summary').textContent+=' 取各朝向最低支撑；未锁或误锁按最低色标显示。';
+  }
+  buildSurface();
+  if(resetView)fit();
+  pick(selected);
+}
+function changeLayer(resetView=true){
+  const layer=levels[el('level').selectedIndex];
+  const z=layer[Math.floor(layer.length/2)].z;
+  const refine=adaptive && el('refine').checked;
+  size=refine ? study.refined_cell_size_m : study.cell_size_m;
+  parentRisks=refine ? layer.filter(c=>c.children && c.wrong) : [];
+  cells=refine ? layer.flatMap(c=>c.children ? c.children.map(child=>({...child,refined:true})) : [c]) : layer;
+  points=[];
+  for(let i=0;i<structure.length;i+=3){
+    const dz=structure[i+2]/4-z;
+    if(dz>.18 && dz<study.sensor_height_m+.8)points.push([structure[i]/8,structure[i+1]/8]);
+  }
+  anchors=study.keyframes.filter(p=>Math.abs(p[2]-study.sensor_height_m-z)<.65);
+  selected=null;
+  refresh(resetView);
+}
+function resize(){
+  w=canvas.clientWidth;h=canvas.clientHeight;
+  canvas.width=w*devicePixelRatio;canvas.height=h*devicePixelRatio;
+  ctx.scale(devicePixelRatio,devicePixelRatio);
+}
+el('fit').onclick=()=>{fit();draw()};
+el('path').onchange=el('samples').onchange=draw;
+el('metric').onchange=()=>refresh();
+el('level').onchange=()=>changeLayer();
+el('refine').onchange=()=>changeLayer(false);
+for(const id of ['blend','raw']){
+  el(id).onclick=()=>{
+    smooth=id==='blend';
+    el('blend').setAttribute('aria-pressed',smooth);
+    el('raw').setAttribute('aria-pressed',!smooth);
+    buildSurface();draw();
+  };
+}
+window.onresize=()=>{resize();fit();draw()};
+let drag;
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,cx,cy]};
+canvas.onpointermove=e=>{
+  if(!drag)return;
+  cx=drag[2]-(e.clientX-drag[0])/scale;cy=drag[3]+(e.clientY-drag[1])/scale;draw();
+};
+canvas.onpointercancel=()=>{drag=null};
+canvas.onpointerup=e=>{
+  if(drag && Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<4){
+    const x=cx+(e.offsetX-w/2)/scale,y=cy-(e.offsetY-h/2)/scale;
+    let closest=null, distance=Infinity;
+    for(const c of cells){
+      const d=Math.hypot(c.x-x,c.y-y);
+      if(d<distance){distance=d;closest=c}
+    }
+    pick(distance<Math.max(8/scale,terrain?1.1:spacing(closest)*.72)?closest:null);
+  }
+  drag=null;
+};
+canvas.onwheel=e=>{
+  e.preventDefault();
+  const old=scale;
+  scale=Math.min(1000,Math.max(1,scale*Math.exp(-e.deltaY*.0012)));
+  cx+=(e.offsetX-w/2)*(1/old-1/scale);cy-=(e.offsetY-h/2)*(1/old-1/scale);draw();
+};
+resize();changeLayer();
+</script>
+</html>

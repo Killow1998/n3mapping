@@ -35,6 +35,7 @@ WorldLocalizing::probeRegistrationSeeds(const PointCloudT::Ptr &cloud,
     return result;
   }
   RelocalizationObservation observation;
+  observation.atlas_viewpoint_span = 0.0;
   RelocalizationPerformance preparation_cost;
   observation.prepare(query_cloud, matcher_, config_, preparation_cost);
   const auto& prepared_query = observation.registration;

@@ -147,16 +147,17 @@ N3MappingCore::processMapExtensionFrame(const core::LioFrame &input) {
   else tracking.pose_source = PoseSource::ODOM_PREDICTED;
 
   Eigen::Isometry3d pose_map = tracking.pose_in_map;
-  const auto keyframe_gate_started = timingStarted();
-  const bool should_add_keyframe =
-      resuming.shouldAddKeyframe(frame.T_world_lidar);
-  if (performance.enabled) {
-    performance.keyframe_gate_ms =
-        elapsedMilliseconds(keyframe_gate_started);
-  }
-  if (!should_add_keyframe) {
+  const double timestamp = static_cast<double>(frame.stamp.nsec) * 1e-9;
+  MappingResumingTiming resuming_timing;
+  bool skipped = false;
+  int64_t reused_acquisition_id = -1;
+  const int64_t keyframe_id = resuming.processNewKeyframe(
+      timestamp, frame.T_world_lidar, frame.undistorted_cloud,
+      tracked ? tracking.matched_keyframe_id : -1, tracking.pose_in_map,
+      performance.enabled ? &resuming_timing : nullptr, &reused_acquisition_id, &skipped);
+  if (performance.enabled) performance.keyframe_gate_ms = resuming_timing.gate_ms;
+  if (skipped) {
     if (!external_dense_trajectory_recording_enabled_) {
-      const double timestamp = static_cast<double>(frame.stamp.nsec) * 1e-9;
       auto anchor = tracked
           ? session_->keyframes.getKeyframe(tracking.matched_keyframe_id)
           : session_->keyframes.getLatestKeyframe();
@@ -170,15 +171,8 @@ N3MappingCore::processMapExtensionFrame(const core::LioFrame &input) {
     return make_output(true, pose_map, frame.undistorted_cloud);
   }
 
-  const double timestamp = static_cast<double>(frame.stamp.nsec) * 1e-9;
-  MappingResumingTiming resuming_timing;
-  int64_t reused_acquisition_id = -1;
-  const int64_t keyframe_id = resuming.processNewKeyframe(
-      timestamp, frame.T_world_lidar, frame.undistorted_cloud,
-      tracked ? tracking.matched_keyframe_id : -1, tracking.pose_in_map,
-      performance.enabled ? &resuming_timing : nullptr, &reused_acquisition_id);
   if (performance.enabled) {
-    performance.keyframe_commit_ms = resuming_timing.total_ms;
+    performance.keyframe_commit_ms = resuming_timing.total_ms - resuming_timing.gate_ms;
     performance.graph_update_ms = resuming_timing.graph_update_ms;
     performance.descriptor_update_ms = resuming_timing.descriptor_update_ms;
   }

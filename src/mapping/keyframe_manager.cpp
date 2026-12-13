@@ -1,7 +1,9 @@
 #include "causal_submap.h"
+#include "view_coverage.h"
 
 #include "n3mapping/keyframe_manager.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
@@ -60,29 +62,24 @@ KeyframeManager::KeyframeManager(const Config& config)
 
 KeyframeManager::~KeyframeManager() = default;
 
-bool KeyframeManager::shouldAddKeyframe(const Eigen::Isometry3d& current_pose) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!last_keyframe_) return true;
-    double distance = computeTranslationDistance(current_pose, last_keyframe_->pose_odom);
-    double angle = computeRotationAngle(current_pose, last_keyframe_->pose_odom);
-    return distance >= config_.keyframe_distance_threshold || angle >= config_.keyframe_angle_threshold;
+bool KeyframeManager::shouldAddKeyframe(const Eigen::Isometry3d& current_pose,
+                                        const Keyframe::PointCloudT* cloud) const {
+    const auto last = getLatestKeyframe();
+    return !last || needsKeyframe(config_, *last, current_pose, cloud);
 }
 
 bool KeyframeManager::shouldAddKeyframeInSession(
-    MapSessionId session_id,
-    const Eigen::Isometry3d& current_pose_in_session) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (auto it = keyframes_.rbegin(); it != keyframes_.rend(); ++it) {
-        const auto& keyframe = it->second;
-        if (!keyframe || keyframe->session_id != session_id) continue;
-        const double distance = computeTranslationDistance(
-            current_pose_in_session, keyframe->pose_odom);
-        const double angle = computeRotationAngle(
-            current_pose_in_session, keyframe->pose_odom);
-        return distance >= config_.keyframe_distance_threshold ||
-               angle >= config_.keyframe_angle_threshold;
+    MapSessionId session_id, const Eigen::Isometry3d& current_pose_in_session,
+    const Keyframe::PointCloudT* cloud) const {
+    Keyframe::Ptr last;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto found = std::find_if(keyframes_.rbegin(), keyframes_.rend(),
+            [session_id](const auto& entry) { return entry.second->session_id == session_id; });
+        if (found == keyframes_.rend()) return true;
+        last = found->second;
     }
-    return true;
+    return needsKeyframe(config_, *last, current_pose_in_session, cloud);
 }
 
 int64_t KeyframeManager::addKeyframe(double timestamp, const Eigen::Isometry3d& pose, const Keyframe::PointCloudT::Ptr& cloud) {
@@ -360,15 +357,6 @@ MapSessionId KeyframeManager::getNextSessionId() const {
         return kInvalidMapSessionId;
     }
     return sessions_.rbegin()->first + 1u;
-}
-
-double KeyframeManager::computeTranslationDistance(const Eigen::Isometry3d& pose1, const Eigen::Isometry3d& pose2) {
-    return (pose1.translation() - pose2.translation()).norm();
-}
-
-double KeyframeManager::computeRotationAngle(const Eigen::Isometry3d& pose1, const Eigen::Isometry3d& pose2) {
-    Eigen::Matrix3d R_rel = pose1.rotation().transpose() * pose2.rotation();
-    return std::abs(Eigen::AngleAxisd(R_rel).angle());
 }
 
 Keyframe::PointCloudT::Ptr KeyframeManager::buildLocalSubmap(int64_t center_id, int submap_size) const {

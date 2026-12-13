@@ -30,6 +30,7 @@ enum class MappingResumingState {
 };
 
 struct MappingResumingTiming {
+    double gate_ms = 0.0;
     double total_ms = std::numeric_limits<double>::quiet_NaN();
 
     double graph_update_ms = std::numeric_limits<double>::quiet_NaN();
@@ -60,7 +61,7 @@ public:
         const Eigen::Isometry3d& tracked_pose_in_map =
             Eigen::Isometry3d::Identity(),
         MappingResumingTiming* timing = nullptr,
-        int64_t* reused_acquisition_id = nullptr);
+        int64_t* reused_acquisition_id = nullptr, bool* skipped = nullptr);
     MappingResumingState getState() const;
     size_t getOriginalKeyframeCount() const;
     size_t getNewKeyframeCount() const;
@@ -73,7 +74,7 @@ private:
     bool beginSessionNoLock(const Eigen::Isometry3d& T_map_odom,
                             int64_t matched_keyframe_id,
                             const std::string& source_frame_id);
-    bool shouldAddKeyframeNoLock(const Eigen::Isometry3d& pose) const;
+    bool shouldAddKeyframeNoLock(const Eigen::Isometry3d& pose, const PointCloudT* cloud) const;
     int64_t reuseAcquisitionNoLock(double timestamp, const Eigen::Isometry3d& pose,
                                   const PointCloudT::Ptr& cloud);
     bool refreshSubmapPosesNoLock(const char* context);

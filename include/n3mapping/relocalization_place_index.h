@@ -30,7 +30,7 @@ public:
                const RelocalizationPlaceCatalog *cached_catalog = nullptr);
   void resetMapDerivedState();
   std::size_t indexedKeyframes() const;
-  std::size_t indexedViews() const { return retrieval_view_count_; }
+  std::size_t indexedViews() const { return views_.size(); }
   bool matchesInitialPriorPose(const Eigen::Isometry3d& pose) const;
 
 private:
@@ -41,7 +41,6 @@ private:
     RHPDHeadingPtr heading;
     RHPDManager::VecD frame_coarse, submap_coarse;
   };
-  struct Place { std::vector<View> views; };
   std::vector<LoopCandidate> searchRHPDCandidates(
       const RHPDPlace &query, const RHPDHeadingPtr &heading,
       DescriptorSearchPerformance *performance, std::size_t offset, bool apply_initial_prior);
@@ -52,8 +51,8 @@ private:
   LoopDetector &loop_detector_;
   RHPDescriptor descriptor_;
   RHPDPlaceCache frames_;
-  std::vector<Place> places_;
-  std::size_t retrieval_view_count_ = 0;
+  std::vector<View> views_;
+  std::size_t place_count_ = 0;
   KeyframeMapRevision view_revision_;
   std::size_t frame_rhpd_indexed_keyframes_ = 0;
   KeyframeMapRevision frame_rhpd_revision_;

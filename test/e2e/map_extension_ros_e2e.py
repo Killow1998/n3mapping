@@ -85,6 +85,7 @@ def run(args, root):
         latest, truth, errors, locks = {}, {}, [], []
         global_maps = []
         current_x, transformed = -4., False
+        cloud_timeout = .5
         def receive_status(msg):
             nonlocal latest
             latest = json.loads(msg.data)
@@ -144,6 +145,7 @@ def run(args, root):
             latest.clear(); locks.clear(); errors.clear()
             settings = dict(mode=mode, map_path=str(source), map_save_path=str(destination),
                             num_threads=4, mapping_static_start_guard_enable=False,
+                            input_cloud_timeout_sec=cloud_timeout,
                             save_global_map_on_shutdown=False,
                             cloud_topic='/switch/cloud', odom_topic='/switch/odom',
                             output_status_topic='/switch/status', output_odom_topic='/switch/output',
@@ -179,9 +181,15 @@ def run(args, root):
         assert source_atlas.stat().st_size > 0
         source_atlas.unlink()  # Exercise first-load preparation of an older map.
         current_x, transformed = -3., True
+        startup = time.monotonic()
         node = start('localization', source, extended)
         denied = call('/n3mapping/start_map_extension')
-        assert not denied.success and denied.message=='localization_not_authoritative', denied
+        assert not denied.success, denied
+        if denied.message == 'localization_input_unavailable':
+            assert time.monotonic() - startup >= cloud_timeout, denied
+            wait(lambda: latest.get('reason') == 'input_cloud_timeout')
+        else:
+            assert denied.message == 'localization_not_authoritative', denied
         assert not call('/n3mapping/save_map').success
         for _ in range(24):
             frame(-3.)

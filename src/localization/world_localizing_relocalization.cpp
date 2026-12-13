@@ -130,6 +130,8 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
   }
 
   RelocalizationObservation prepared_observation;
+  if (localization_atlas_->loaded())
+    prepared_observation.atlas_viewpoint_span = query_observation.motion_translation;
   const auto prepare_query = [&]() {
     prepared_observation.prepare(query_cloud, matcher_, config_, cost);
   };
@@ -190,9 +192,17 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
         currently_registered.push_back(&hypothesis);
     }
   } else {
-    currently_registered = confirmRelocalization(
-        query_cloud, odom_pose, prepared_observation,
+    auto confirmation = confirmRelocalization(
+        query_observation, odom_pose, prepared_observation,
         cost, reloc_debug_enabled);
+    if (!confirmation) {
+      result.state = RelocalizationState::PROVISIONAL;
+      finish_debug("rejected", "ambiguous");
+      hypothesis_manager_.finishWindow(false, config_.reloc_persist_hypotheses,
+                                      config_.reloc_persist_max_frames);
+      return completed_result();
+    }
+    currently_registered = std::move(*confirmation);
   }
   if (apply_initial_prior) {
     bool any_alive = false;
@@ -224,7 +234,7 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
         debug_event, hypothesis_manager_, odom_pose);
   }
 
-  const RelocalizationRanking ranking =
+  RelocalizationRanking ranking =
       decision_policy_.rank(hypothesis_manager_.hypotheses(), odom_pose);
   const RelocHypothesis *top1 = ranking.top1;
   const RelocHypothesis *top2 = ranking.top2;
@@ -285,7 +295,24 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
       decision_policy_.evaluate(ranking, winner_observations,
                                 hypothesis_manager_.winnerStreak(),
                                 motion_baseline, nullptr, odom_pose);
+  if (!has_ever_relocalized_ && !decision.temporal_window_pending &&
+      decision.reject_reason == "margin" && !decision.moving_visibility_required &&
+      decision.pass_winner_streak && decision.pass_converged_updates && decision.top2_viable &&
+      ranking.basin_separated && ranking.top1_visibility > 0.0 && ranking.margin > 0.0 &&
+      config_.reloc_free_space_enable && config_.reloc_free_space_mode == "veto") {
+    const auto started = std::chrono::steady_clock::now();
+    rebuildFreeSpaceGridIfNeeded();
+    if (free_space_grid_.valid() && decision_policy_.separatedByFreeSpace(
+            ranking, hypothesis_manager_.hypotheses(), free_space_grid_, *query_cloud, odom_pose)) {
+      ranking.separated_by_free_space = true;
+      decision = decision_policy_.evaluate(ranking, winner_observations,
+          hypothesis_manager_.winnerStreak(), motion_baseline, nullptr, odom_pose);
+    }
+    cost.free_space_ms += std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - started).count();
+  }
   bool rejected_current_geometry = false;
+  std::optional<RelocHypothesis> floor_match;
   if (!decision.temporal_window_pending && decision.accepted &&
       (!top1->current_registration_target ||
        std::find(currently_registered.begin(), currently_registered.end(), top1) ==
@@ -332,9 +359,11 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
     }
     cost.directional_checked = true;
     if (decision.accepted) {
-      auto directional_observation = prepareVisibilityObservation(*query_cloud,
-          visibilityOptionsFromConfig(config_),
-          std::max(config_.global_map_voxel_size, config_.gicp_downsampling_resolution));
+      const Eigen::Isometry3d query_pose = top1->T_map_odom * odom_pose;
+      const double spacing = std::max(config_.global_map_voxel_size,
+                                      config_.gicp_downsampling_resolution);
+      auto directional_observation = prepareVisibilityObservation(
+          *query_cloud, visibilityOptionsFromConfig(config_), spacing);
       prepareVisibilityPlanarSupport(query_cloud,
           odom_pose.rotation().transpose() * Eigen::Vector3d::UnitZ(),
           &directional_observation);
@@ -342,21 +371,24 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
       if (target.hasVisibility()) {
         witness = evaluatePreparedVisibilityConsistency(
             *target.visibility_target, directional_observation,
-            top1->T_map_odom * odom_pose, target.visibility_indices.get());
+            query_pose, target.visibility_indices.get());
       }
       bool directional_supported = witness.planar_min_support > 0.5;
       bool all_observations_conflict = witness.planar_max_conflict >= 0.5;
       if (std::isfinite(witness.planar_min_support) && witness.planar_min_support <= 0.5) {
 
-        const int64_t references[] = {top1->seed_match_id, top1->last_match_id};
+        int64_t references[] = {top1->seed_match_id, top1->last_match_id};
         const int reference_count = references[0] == references[1] ? 1 : 2;
+        if (reference_count == 1) {
+          const double depth = spacing / std::tan(directional_observation.resolution_deg * M_PI / 180.);
+          references[0] = directionalReference(query_pose, depth, references[0]);
+        }
         for (int i = 0; i < reference_count; ++i) {
           const auto reference = keyframe_manager_.getKeyframe(references[i]);
           if (!reference) continue;
           auto reference_cloud = reference->cloud;
           const auto observed_indices = reference_atlas_indices_.find(reference->id);
           if (!reference_cloud && observed_indices == reference_atlas_indices_.end()) continue;
-          const Eigen::Isometry3d query_pose = top1->T_map_odom * odom_pose;
           const auto observed_witness = reference_cloud
               ? evaluatePreparedVisibilityConsistency(*reference_cloud, directional_observation,
                     reference->pose_optimized.inverse() * query_pose)
@@ -385,7 +417,7 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
             }
             auto reciprocal = prepareVisibilityObservation(*reference_cloud,
                 visibilityOptionsFromConfig(config_),
-                std::max(config_.global_map_voxel_size, config_.gicp_downsampling_resolution));
+                spacing);
             prepareVisibilityPlanarSupport(reference_cloud,
                 reference->pose_optimized.rotation().transpose() *
                     top1->T_map_odom.rotation() * Eigen::Vector3d::UnitZ(),
@@ -439,6 +471,16 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
         ranking, winner_observations, hypothesis_manager_.winnerStreak(),
         motion_baseline, free_space_best, odom_pose, ranked_score);
     rejected_current_geometry = ranked_score.hasAbsoluteConflict();
+    if (decision.accepted && !has_ever_relocalized_ && !decision.moving_visibility_required &&
+        ranked_score.valid && localization_atlas_->loaded()) {
+      floor_match = strongerFloorMatch(*query_cloud, prepared_observation.registration,
+          top1->T_map_odom * odom_pose, odom_pose, ranked_score, cost);
+    }
+    if (floor_match) {
+      decision.accepted = false;
+      decision.reject_reason = "stacked_floor_conflict";
+      rejected_current_geometry = true;
+    }
     if (decision.accepted && winner_observations < config_.reloc_temporal_window_size &&
                (!ranked_score.valid || ranked_score.known_points < 32.0)) {
       decision.temporal_window_pending = true;
@@ -543,6 +585,7 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
               << ", moving_visibility=" << decision.pass_moving_visibility
               << ", ambiguous=" << decision.ambiguous << ")"
               << ", margin_value=" << ranking.margin
+              << ", paired_free_space=" << ranking.separated_by_free_space
               << ", winner_streak_value=" << hypothesis_manager_.winnerStreak()
               << ", converged_updates_value=" << best.converged_updates
               << ", ratio_value=" << ranking.ratio
@@ -601,6 +644,15 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
       (!decision.pass_log_likelihood || rejected_current_geometry))
     search_offset_ = next_search_offset;
 
+  if (floor_match) {
+    auto& active = hypothesis_manager_.hypotheses();
+    if (std::none_of(active.begin(), active.end(), [&](const auto& hyp) {
+          return hyp.alive && decision_policy_.samePhysicalPose(&hyp, &*floor_match, odom_pose);
+        })) {
+      active.push_back(std::move(*floor_match));
+      ++cost.admitted_hypotheses;
+    }
+  }
   const HypothesisPersistenceResult persistence =
       hypothesis_manager_.finishWindow(result.success,
                                        config_.reloc_persist_hypotheses,

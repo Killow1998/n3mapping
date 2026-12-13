@@ -196,6 +196,29 @@ configuration and the current cache format. It reuses a matching file in place
 and builds a replacement when needed. For deployments with an explicit
 `reloc_atlas_path`, pass that path as `--output` before starting localization.
 
+When a route revisits a place, the Atlas groups nearby views that share
+visible surfaces. It omits redundant views from retrieval and keeps
+complementary views as separate starting poses for registration. All
+keyframes stay in the map for trajectory optimization. During mapping
+and continuation, new surface coverage can trigger an earlier keyframe.
+The configured distance and rotation still limit the spacing.
+If only the view grouping is outdated, loading keeps the original
+registration geometry and rebuilds the grouping in memory. A newly saved
+Atlas includes the grouping.
+
+When ranking relocalization candidates, N3Mapping gives less weight to
+surfaces that later scans have repeatedly seen through. Scans from one
+50 cm viewpoint cell contribute at most one vote per surface. A nearer
+obstacle or a missing return supplies no evidence of removal. With the
+default settings, at least three different cells must see the surface and
+three others must see past it. This affects ranking only. It does not
+delete map points or relax the geometric checks.
+
+The Atlas stores these weights. Saving a continuation recomputes them from
+the saved keyframes. For an explicitly selected v5 Atlas without the weights,
+localization computes them in memory on each load. Run `--ensure` before
+deployment to avoid repeating that work.
+
 Atlas is enabled by default in both ROS adapters and the C++ core. Saving a map
 also generates `<map_path>.localization_atlas.pb`, including maps without loop
 or shared-plane constraints. Keep the two files together. With the default
@@ -227,8 +250,111 @@ for the supplied single-host profile and container capacity.
 
 ## Analyze where a map can relocalize
 
-Run the offline heatmap tool against a saved map and an optional matching Atlas.
-Both ROS packages install it with research tools disabled.
+Run the heatmap tool after saving a map. It reads the pbstream and optionally
+its matching Atlas. It is separate from the map save operation and does not
+need a running ROS graph. Both ROS packages install the tool.
+
+### Choose a starting area
+
+Supply the vertical distance from the floor to the point cloud frame origin
+and the desired grid spacing. The example uses a 53 cm mounting height and
+the 0.25 lock margin from the deployment configuration. Use the values for
+your own robot. For a quick preview, start with:
+
+```bash
+ros2 run n3mapping n3mapping_relocalizability_heatmap \
+  --map /path/to/n3map.pbstream --atlas /path/to/n3map.pbstream.localization_atlas.pb \
+  --grid-size 0.5 --sensor-height 0.53 --tier fast \
+  --threads 4 --output-dir /path/to/ground
+```
+
+On Noetic replace `ros2 run` with `rosrun`. Choose a tier:
+
+| Option | Open locally | What it shows |
+| --- | --- | --- |
+| `--tier fast` | `fast.html` | Relative geometric strength on this map, without registration. Warm colors suggest where to verify first. |
+| `--tier precise` (grid default) | `grid.html` | Independent N3M cold starts, including missed and wrong locks. |
+| `--tier both` | `fast.html`, then `grid.html` | The preview is ready while the same command verifies **all** positions. |
+
+The preview compares horizontal depth profiles, estimates the weakest planar
+constraint after accounting for yaw, and considers the distance to mapped
+viewpoints. Its rank is relative to the selected sites, **not** a success
+probability. Use the precise tier to choose a deployment area.
+
+```bash
+ros2 run n3mapping n3mapping_relocalizability_heatmap \
+  --map /path/to/n3map.pbstream --atlas /path/to/n3map.pbstream.localization_atlas.pb \
+  --grid-size 0.5 --sensor-height 0.53 --tier both --parallel-cells \
+  --headings 4 --max-frames 10 --lock-min-margin 0.25 --threads 4 \
+  --output-dir /path/to/ground
+```
+
+`--parallel-cells` gives each worker a separate, single-threaded localizer.
+The worker count is bounded by `--threads` and the number of sites. Omit it
+on memory-constrained machines to use one localizer. In parallel mode, use
+process-level CPU measurements; individual trial records omit `cpu_ms`
+because the process counter includes other workers.
+
+Choose a region and click a sample to inspect its headings. Red dots mark
+wrong locks, orange dots mark timeouts and gray cells lack observations.
+Blank areas are unevaluated. Both tiers also write JSON and a colored PCD.
+Only the precise JSON includes trial poses, decisions and costs.
+
+### Evaluate a fixed set of positions
+
+Replace `--grid-size 0.5` with `--sites /path/to/ground/fast.json` to reuse
+the preview positions. Keep the sensor height, heading count and masking
+settings unchanged for comparisons. A custom site list can also describe a
+room, stairs or several floors. Use the pbstream SHA-256 and map coordinates
+in metres. Each `z` is the support height, **not** the sensor height.
+
+```json
+{
+  "map_sha256": "<sha256 of n3map.pbstream>",
+  "cells": [{"x": 1.05, "y": 2.05, "z": 0.0, "seed": 1},
+            {"x": 1.15, "y": 2.05, "z": 0.0, "seed": 5}],
+  "regions": ["Room", "Room"],
+  "surface": {"resolution_m": 0.1, "tiles": [[10, 20, 0, 1], [11, 20, 1, 1]]}
+}
+```
+
+`seed` starts the sequence for the headings at that position. The optional
+`regions` array supplies one view name per position. The optional `surface`
+uses tiles of the form `[column, row, nearest_site, weight, site, weight, ...]`,
+with zero-based site indices and positive weights. The first site assigns
+the tile to its region. Supply weights only along connected surfaces, not
+through walls or between overlapping floors. The display interpolates these
+tiles; they do not add trials. Without tiles a custom list displays points.
+
+### Refine a regular grid
+
+Add `--adaptive` to sample narrow passages, steps, wrong locks and sharp
+changes in success rate more closely. With the settings above, the tool
+evaluates observed floor patches at 25 cm spacing and eight headings in
+those areas. The rest of the map keeps 50 cm spacing and four headings.
+Toggle **局部加密** to compare the two resolutions at the same zoom.
+Hollow red circles preserve warnings from the original grid. The counters
+use only the displayed trials, so refined areas contribute more trials.
+Use the original grid for like-for-like comparisons between maps. In
+`grid.json`, each refined cell keeps its original results and stores the
+additional samples under `children`.
+
+The tool follows observed floor surfaces from the mapped trajectory, including
+nearby areas without keyframes. It samples a stationary scan at each heading
+from the map, using the recorded tilt and an estimated field of view. Each
+trial starts without a known map pose. Scans have 20% independent dropout
+and 2 cm Gaussian noise per axis. Add `--mask-deg 60` to hide a fixed random
+60° azimuth sector throughout each trial. Repeat with a different output
+directory for an unobstructed comparison.
+
+The default display counts first locks within 25 cm and 5° of the simulated
+pose. The 10 cm view tightens the position limit. Timeouts count as failures.
+Insufficient observations are excluded. These fractions describe simulated
+starts on this map. They do not establish real-world success probabilities
+or certify the floor as traversable. Finer spacing, more headings and longer
+searches increase offline work without changing the online map.
+
+### Inspect recorded keyframes
 
 ```bash
 ros2 run n3mapping n3mapping_relocalizability_heatmap \

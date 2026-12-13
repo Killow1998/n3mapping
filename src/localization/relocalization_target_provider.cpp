@@ -58,6 +58,8 @@ public:
     result.metrics.map_revision = request.map_revision;
 
     getCachedTarget(request, &result);
+    if (result.visibility_indices)
+      result.structure_confidence = localization_atlas_.structureConfidence();
     logMetrics(result.metrics);
     return result;
   }

@@ -23,6 +23,31 @@ TEST_F(LocalizationEpisode, UnknownInitialYawLocksToKnownMapPose) {
   }
 }
 
+TEST_F(LocalizationEpisode, MovingColdStartConfirmsBetweenMappedViews) {
+  config_.reloc_atlas_enable = true;
+  config_.reloc_temporal_window_size = 5;
+  config_.reloc_lock_min_margin = 0.25;
+  config_.global_map_voxel_size = 0.1;
+  localizer_ = std::make_unique<N3MappingCore>(
+      config_, N3MappingCore::WorldCloudOutput::Disabled);
+  ASSERT_TRUE(localizer_->loadMap(map_path_.string()));
+  for (int i = 0; i < config_.reloc_temporal_window_size; ++i) {
+    const auto pose = makePose(3.8 + 0.4 * i, 1.1, 1.2 + 0.04 * i);
+    const auto step = run("moving_start", pose,
+        synthesizeBodyCloud(scene_, pose, 12.0, 0.15, 0.005, 5100U + i));
+    if (i + 1 < config_.reloc_temporal_window_size) {
+      EXPECT_FALSE(step.backend.relocalization_locked);
+      EXPECT_FALSE(step.live.pose);
+      continue;
+    }
+    ASSERT_TRUE(step.backend.relocalization_locked) << step.backend.relocalization_decision;
+    ASSERT_TRUE(step.live.pose);
+    const Eigen::Isometry3d error = pose.inverse() * step.backend.T_world_lidar;
+    EXPECT_LT(error.translation().norm(), 0.10);
+    EXPECT_LT(Eigen::AngleAxisd(error.rotation()).angle(), M_PI / 180.);
+  }
+}
+
 TEST_F(LocalizationEpisode, OutOfMapMotionKeepsTrustedCorrectionAndReentryRelocks) {
   const auto mismatch = unrelatedCloud();
   ASSERT_GT(mismatch->size(), 200U);

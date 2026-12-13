@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <small_gicp/points/point_cloud.hpp>
+#include <small_gicp/util/downsampling.hpp>
 #include <small_gicp/util/downsampling_omp.hpp>
 
 namespace n3mapping::registration_detail {
@@ -22,8 +23,10 @@ struct Traits<n3mapping::registration_detail::SamplingCloud> : Traits<PointCloud
 namespace n3mapping::registration_detail {
 inline small_gicp::PointCloud::Ptr sampleCoordinates(
     const small_gicp::PointCloud& cloud, double resolution, int threads) {
-  auto result = small_gicp::voxelgrid_sampling_omp<
-      small_gicp::PointCloud, SamplingCloud>(cloud, resolution, threads);
+  auto result = threads == 1
+      ? small_gicp::voxelgrid_sampling<small_gicp::PointCloud, SamplingCloud>(cloud, resolution)
+      : small_gicp::voxelgrid_sampling_omp<small_gicp::PointCloud, SamplingCloud>(
+            cloud, resolution, threads);
   result->points.shrink_to_fit();
   return result;
 }
