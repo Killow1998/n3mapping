@@ -63,6 +63,11 @@ def parse_args() -> argparse.Namespace:
         help="Seconds to extract; zero means through the end of the bag.",
     )
     parser.add_argument("--max-frames", type=int, default=0)
+    parser.add_argument("--mask-deg", type=float, default=0.0,
+                        help="Width of a missing azimuth sector in the body cloud")
+    parser.add_argument("--mask-seed", type=int, default=0)
+    parser.add_argument("--mask-per-frame", action="store_true",
+                        help="Resample the missing sector on every frame instead of once per episode")
     return parser.parse_args()
 
 
@@ -176,6 +181,10 @@ def main() -> int:
     args = parse_args()
     if args.start_offset < 0.0 or args.duration < 0.0 or args.max_frames < 0:
         raise RuntimeError("start-offset, duration, and max-frames must be non-negative")
+    if not 0 <= args.mask_deg < 360 or args.mask_seed < 0:
+        raise RuntimeError("mask-deg must be in [0, 360) and mask-seed must be non-negative")
+    generator = np.random.default_rng(args.mask_seed)
+    sectors = []
     if not args.bag.exists():
         raise RuntimeError(f"bag does not exist: {args.bag}")
     ensure_fresh_output(args.output)
@@ -239,6 +248,11 @@ def main() -> int:
             if not quaternion_is_valid(quaternion):
                 raise RuntimeError(f"invalid odometry quaternion at stamp {message_stamp}")
             cloud = pointcloud_xyzi(cloud_message)
+            if args.mask_deg:
+                if not sectors or args.mask_per_frame:
+                    sectors.append(generator.uniform(0.0, 360.0))
+                azimuth = np.degrees(np.arctan2(cloud[:, 1], cloud[:, 0]))
+                cloud = cloud[(azimuth - sectors[-1]) % 360.0 >= args.mask_deg]
             pcd_name = f"frame_{frame_count:06d}.pcd"
             pcd_path = args.output / pcd_name
             write_binary_pcd(pcd_path, cloud)
@@ -295,6 +309,13 @@ def main() -> int:
         "pcd_set_sha256": pcd_set_sha256(pcd_files),
         "pcd_files": pcd_files,
     }
+    if sectors:
+        metadata["azimuth_mask"] = {
+            "width_deg": args.mask_deg,
+            "start_deg": sectors,
+            "seed": args.mask_seed,
+            "per_frame": args.mask_per_frame,
+        }
     (args.output / "metadata.json").write_text(
         json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
