@@ -33,11 +33,12 @@ TEST_F(LocalizationEpisode, PreviewAndParallelVerificationPreserveIndependentCol
     const auto& c = fast["cells"][i];
     EXPECT_FALSE(c.isMember("success_rate"));
     EXPECT_TRUE(c["score"].isNumeric());
-    EXPECT_EQ(c["x"], sites["cells"][i]["x"]);
+    EXPECT_EQ(c["x"].asDouble(), sites["cells"][i]["x"].asDouble());
     const auto& trial = parallel["cells"][i]["trials"][0];
     const auto& replay = serial["cells"][i]["trials"][0];
     EXPECT_EQ(trial["seed"].asUInt(), 17u);
     EXPECT_GE(trial["frames"].asInt(), 3);
+    EXPECT_EQ(trial["outcome"].asString(), "correct");
     EXPECT_EQ(trial["outcome"], replay["outcome"]);
     EXPECT_EQ(trial["frames"], replay["frames"]);
     EXPECT_EQ(trial["decision"], replay["decision"]);
