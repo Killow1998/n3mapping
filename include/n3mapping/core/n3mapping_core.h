@@ -1,5 +1,6 @@
 #pragma once
 
+#include "n3mapping/core/map_save_progress.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -49,6 +50,8 @@ class N3MappingCore {
     bool startMapExtension(std::string* error = nullptr);
     bool saveMap(const std::string& map_path,
                  core::LioFrame::PointCloud::ConstPtr* saved_cloud = nullptr);
+    bool saveMap(const std::string& map_path, core::LioFrame::PointCloud::ConstPtr* saved_cloud,
+                 const MapSaveProgress& progress);
     bool saveGlobalMap(const std::string& pcd_path);
     bool saveMapSnapshot(std::string* error = nullptr);
     core::LioFrame::PointCloud::Ptr buildGlobalMap() const;
@@ -65,6 +68,7 @@ class N3MappingCore {
         const Eigen::Isometry3d& oracle_pose);
 
     Keyframe::Ptr getKeyframe(int64_t id) const;
+    core::LioFrame::PointCloud::ConstPtr keyframeCloudInMap(int64_t id) const;
     std::vector<Keyframe::Ptr> getAllKeyframes() const;
     KeyframeMapRevision mapRevision() const;
     std::map<int64_t, Eigen::Isometry3d> getOptimizedPoses() const;
@@ -76,9 +80,11 @@ class N3MappingCore {
 
   private:
     void addKeyframeDescriptors(int64_t keyframe_id, const core::LioFrame::PointCloud::Ptr& cloud);
-    bool restoreLocalizationKeyframeClouds();
+    bool readLocalizationKeyframeClouds(
+        std::map<int64_t, Keyframe::PointCloudT::Ptr>& clouds) const;
     std::string compact_localization_map_path_;
     using PointCloud = core::LioFrame::PointCloud;
+    static core::LioFrame sanitizedFrame(const core::LioFrame& input);
     std::vector<DetectedLoopQuery> detectPendingLoopCandidates(CoreLoopClosureResult& result);
     void publishLoopOutcome(const LoopClosureOutcome& outcome);
     CoreLoopClosureResult advanceAsyncLoopClosures(bool wait);

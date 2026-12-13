@@ -87,21 +87,15 @@ void N3MappingNode::handleSaveMap(const std::shared_ptr<std_srvs::srv::Trigger::
                    std::shared_ptr<std_srvs::srv::Trigger::Response> response)
 {
     std::string error;
-    std::string warning;
-    GlobalMapCache::PointCloudConstPtr saved_cloud;
-    {
-        std::lock_guard<std::mutex> lock(data_mutex_);
-        response->success =
-            map_artifacts_->save(*n3mapping_core_, error, saved_cloud);
-    }
-    if (response->success && config_.save_global_map_on_shutdown) {
-        map_artifacts_->saveDebug(*saved_cloud, warning);
-    }
+    response->success = map_artifacts_->saveRequested(*n3mapping_core_, data_mutex_, error,
+        [this](const std::string& payload) {
+            std_msgs::msg::String message;
+            message.data = payload;
+            map_save_progress_pub_->publish(message);
+        });
     response->message =
         response->success ? ("saved:" + config_.map_save_path) : error;
-    if (response->success && !warning.empty()) {
-        response->message += " warning:" + warning;
-    }
+
     if (response->success) {
         RCLCPP_INFO(this->get_logger(), "save_map service finished: %s", response->message.c_str());
     } else {

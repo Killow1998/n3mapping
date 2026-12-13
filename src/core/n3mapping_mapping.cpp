@@ -2,6 +2,7 @@
 #include "n3mapping_session.h"
 #include "../mapping/causal_submap.h"
 #include "n3mapping/floor_attitude.h"
+#include <algorithm>
 #include <glog/logging.h>
 
 namespace n3mapping {
@@ -32,7 +33,15 @@ N3MappingCore::mappingInputBlockReason(const core::LioFrame &frame) {
   const double timestamp = static_cast<double>(frame.stamp.nsec) * 1e-9;
 
   if (config_.odom_sanity_enable) {
+    const bool was_valid = odometry_sanity_.verdict().consecutive == 0;
     const auto& verdict = odometry_sanity_.check(timestamp, frame.T_world_lidar);
+    if (was_valid && verdict.consecutive > 0 && external_dense_trajectory_recording_enabled_) {
+      dense_trajectory_samples_.erase(std::remove_if(
+          dense_trajectory_samples_.begin(), dense_trajectory_samples_.end(),
+          [&](const auto& sample) {
+            return sample.timestamp >= verdict.first_violation_timestamp;
+          }), dense_trajectory_samples_.end());
+    }
     if (verdict.diverged) {
       return core::MappingBlockReason::OdometryDiverged;
     }
@@ -44,7 +53,8 @@ N3MappingCore::mappingInputBlockReason(const core::LioFrame &frame) {
 }
 
 core::BackendOutput
-N3MappingCore::processMappingFrame(const core::LioFrame &frame) {
+N3MappingCore::processMappingFrame(const core::LioFrame &input) {
+  const auto frame = sanitizedFrame(input);
   extension_anchor_frame_.reset();
   const auto blocked = mappingInputBlockReason(frame);
   if (blocked != core::MappingBlockReason::None) {
@@ -78,35 +88,38 @@ N3MappingCore::processMappingFrame(const core::LioFrame &frame) {
     return makeOutput(true, pose_map, frame.undistorted_cloud);
   }
 
-  const int64_t keyframe_id = keyframes.addKeyframe(
-      timestamp, frame.T_world_lidar, frame.undistorted_cloud);
-  addKeyframeDescriptors(keyframe_id, frame.undistorted_cloud);
+  const int64_t keyframe_id = keyframes.getNextKeyframeId();
 
   if (keyframe_id == 0) {
     session_->optimizer.addPriorFactor(keyframe_id, frame.T_world_lidar);
-  } else {
-    addOdometryConstraint(keyframe_id, frame.T_world_lidar);
+  } else if (!addOdometryConstraint(keyframe_id, frame.T_world_lidar)) {
+    return makeOutput(false, frame.T_world_lidar, frame.undistorted_cloud);
   }
 
+  bool floor_valid = false;
   if (config_.floor_attitude_enable) {
     FloorNormalOptions floor_options;
     floor_options.max_radius_m = config_.floor_attitude_max_radius_m;
     floor_options.min_points = config_.floor_attitude_min_points;
     const auto floor = estimateFloorNormal(*frame.undistorted_cloud,
                                            frame.T_world_lidar, floor_options);
-    if (floor.valid) {
+    floor_valid = floor.valid;
+    if (floor_valid)
       session_->optimizer.addFloorAttitudeFactor(keyframe_id,
                                                         floor.normal_body);
-      ++floor_attitude_accepted_;
-    } else {
-      ++floor_attitude_rejected_;
-    }
   }
 
   if (config_.loop_geometry_enable)
     session_->optimizer.appendPlaneObservations(
         keyframe_id, extractPlaneMoments(*frame.undistorted_cloud));
-  session_->optimizer.incrementalOptimize();
+  if (!session_->optimizer.incrementalOptimize())
+    return makeOutput(false, frame.T_world_lidar, frame.undistorted_cloud);
+  keyframes.addKeyframe(timestamp, frame.T_world_lidar, frame.undistorted_cloud);
+  addKeyframeDescriptors(keyframe_id, frame.undistorted_cloud);
+  if (config_.floor_attitude_enable) {
+    if (floor_valid) ++floor_attitude_accepted_;
+    else ++floor_attitude_rejected_;
+  }
   refreshOptimizedPoses();
 
   if (session_->submaps.enabled()) {
@@ -120,12 +133,8 @@ N3MappingCore::processMappingFrame(const core::LioFrame &frame) {
     }
   }
 
-  Eigen::Isometry3d optimized_pose = frame.T_world_lidar;
-  if (session_->optimizer.hasNode(keyframe_id)) {
-    optimized_pose = session_->optimizer.getOptimizedPose(keyframe_id);
-  }
-
-  auto output = makeOutput(true, optimized_pose, frame.undistorted_cloud);
+  auto output = makeOutput(true, session_->optimizer.getOptimizedPose(keyframe_id),
+                           frame.undistorted_cloud);
   output.accepted_keyframe = true;
   output.keyframe_id = keyframe_id;
   if (!external_dense_trajectory_recording_enabled_) {

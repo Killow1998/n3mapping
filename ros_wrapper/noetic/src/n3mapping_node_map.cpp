@@ -19,19 +19,14 @@ void N3MappingNoeticNode::globalMapTimerCallback(const ros::TimerEvent&)
 bool N3MappingNoeticNode::handleSaveMap(std_srvs::Trigger::Request&, std_srvs::Trigger::Response& res)
 {
     std::string error;
-    std::string warning;
-    GlobalMapCache::PointCloudConstPtr saved_cloud;
-    {
-        std::lock_guard<std::mutex> lock(data_mutex_);
-        res.success = map_artifacts_->save(*core_, error, saved_cloud);
-    }
-    if (res.success && config_.save_global_map_on_shutdown) {
-        map_artifacts_->saveDebug(*saved_cloud, warning);
-    }
+    res.success = map_artifacts_->saveRequested(*core_, data_mutex_, error,
+        [this](const std::string& payload) {
+            std_msgs::String message;
+            message.data = payload;
+            map_save_progress_pub_.publish(message);
+        });
     res.message = res.success ? ("saved:" + config_.map_save_path) : error;
-    if (res.success && !warning.empty()) {
-        res.message += " warning:" + warning;
-    }
+
     if (res.success) {
         ROS_INFO("save_map service finished: %s", res.message.c_str());
     } else {

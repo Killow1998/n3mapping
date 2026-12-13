@@ -55,9 +55,12 @@ RHPDHeadingPtr computeRHPDHeading(const pcl::PointCloud<pcl::PointXYZI>& cloud,
                                  const RHPDHeadingParams& params) {
     if (cloud.empty()) return {};
     detail::HeadingAccumulator accumulator(params);
-    for (const auto& point : cloud.points)
+    for (const auto& point : cloud.points) {
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z))
+            continue;
         accumulator.add(point, std::sqrt(point.x * point.x + point.y * point.y),
                         std::atan2(point.y, point.x));
+    }
     return accumulator.finish();
 }
 

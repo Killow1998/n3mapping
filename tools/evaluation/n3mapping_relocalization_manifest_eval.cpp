@@ -459,8 +459,8 @@ Eigen::Isometry3d planarMapToOdom(double x_m, double y_m, double yaw_deg) {
 }
 
 ReviewCounts writeReviewPcd(const fs::path &path, const Cloud &map_cloud,
-                            const Keyframe::Ptr &seed_keyframe,
-                            const Keyframe::Ptr &support_keyframe,
+                            const Cloud::ConstPtr &seed_cloud,
+                            const Cloud::ConstPtr &support_cloud,
                             const std::deque<BufferedFrame> &buffered_frames,
                             const Eigen::Isometry3d &T_map_odom) {
   static constexpr std::array<std::array<std::uint8_t, 3>, 5> palette = {
@@ -473,15 +473,14 @@ ReviewCounts writeReviewPcd(const fs::path &path, const Cloud &map_cloud,
   auto review = pcl::make_shared<ReviewCloud>();
   counts.map_points = appendCloud(map_cloud, Eigen::Isometry3d::Identity(),
                                   {{90, 90, 90}}, review.get());
-  if (seed_keyframe && seed_keyframe->cloud) {
+  if (seed_cloud) {
     counts.seed_keyframe_points =
-        appendCloud(*seed_keyframe->cloud, seed_keyframe->pose_optimized,
+        appendCloud(*seed_cloud, Eigen::Isometry3d::Identity(),
                     {{0, 96, 255}}, review.get());
   }
-  if (support_keyframe && support_keyframe->cloud &&
-      (!seed_keyframe || support_keyframe->id != seed_keyframe->id)) {
+  if (support_cloud) {
     counts.support_keyframe_points =
-        appendCloud(*support_keyframe->cloud, support_keyframe->pose_optimized,
+        appendCloud(*support_cloud, Eigen::Isometry3d::Identity(),
                     {{0, 255, 96}}, review.get());
   }
   std::size_t palette_index = 0;
@@ -607,6 +606,8 @@ void writeReadme(const fs::path &path, bool locked, bool has_reference) {
             "place hypothesis.\n"
          << "Green: final local support keyframe used before lock (omitted "
             "when equal to seed).\n"
+         << "Blue and green show the Atlas map voxels observed by the "
+            "corresponding keyframe.\n"
          << "Red/orange/yellow/magenta/cyan: consecutive real query scans "
             "transformed by odometry "
             "and the reported map-to-odom transform.\n"
@@ -757,14 +758,11 @@ int run(const Options &options) {
   const long runtime_peak_rss_kib = peakRssKiB();
   const long runtime_swap_operations = swapOperationCount();
   const bool has_reference = std::isfinite(options.reference_map_x_m);
-  const auto seed_keyframe =
-      locked
-          ? core.getKeyframe(first_lock_output.relocalization_seed_keyframe_id)
-             : nullptr;
-  const auto support_keyframe =
-      locked ? core.getKeyframe(
-                   first_lock_output.relocalization_support_keyframe_id)
-             : nullptr;
+  const auto seed_id = first_lock_output.relocalization_seed_keyframe_id;
+  const auto support_id = first_lock_output.relocalization_support_keyframe_id;
+  const auto seed_cloud = locked ? core.keyframeCloudInMap(seed_id) : nullptr;
+  const auto support_cloud = locked && support_id != seed_id
+      ? core.keyframeCloudInMap(support_id) : nullptr;
   const std::string review_name =
       records.front().episode_id +
       (locked ? "_locked.pcd" : "_no_lock_unverified_pose.pcd");
@@ -774,12 +772,12 @@ int run(const Options &options) {
   const std::string comparison_review_name =
       has_reference ? records.front().episode_id + "_comparison.pcd" : "";
   const ReviewCounts counts = writeReviewPcd(
-      options.output_dir / review_name, *global_map, seed_keyframe,
-      support_keyframe, review_frames, T_map_odom);
+      options.output_dir / review_name, *global_map, seed_cloud,
+      support_cloud, review_frames, T_map_odom);
   writeReviewPcd(options.output_dir / alignment_review_name, *global_map,
                  nullptr, nullptr, review_frames, T_map_odom);
   writeReviewPcd(options.output_dir / provenance_review_name, *global_map,
-                 seed_keyframe, support_keyframe, {}, T_map_odom);
+                 seed_cloud, support_cloud, {}, T_map_odom);
   ReviewCounts comparison_counts;
   if (has_reference) {
     comparison_counts = writeComparisonPcd(

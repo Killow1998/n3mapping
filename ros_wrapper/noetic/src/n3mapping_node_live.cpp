@@ -174,8 +174,8 @@ void N3MappingNoeticNode::publishLiveTransform(const Eigen::Isometry3d& pose,
 void N3MappingNoeticNode::liveCloudCallback(const sensor_msgs::PointCloud2ConstPtr& cloud,
                        const nav_msgs::OdometryConstPtr& odom)
 {
-    if (cloud->header.frame_id != odom->child_frame_id ||
-        odom->child_frame_id != config_.body_frame) return;
+    if (!core::isBodyFrameCloud(cloud->header.frame_id, odom->child_frame_id, config_.body_frame))
+        return;
     cloud_body_pub_.publish(cloud);
     const auto projected = realtime_output_->observeCloud(
         toCoreOdometrySource(*odom), ros::Time::now().toNSec(),

@@ -45,8 +45,14 @@ GlobalMapCache::GlobalMapCache(double voxel_size)
 GlobalMapCache::PointCloudPtr GlobalMapCache::build(
     const std::vector<Keyframe::Ptr>& keyframes, double voxel_size)
 {
+    return build(keyframes, voxel_size, {});
+}
+
+GlobalMapCache::PointCloudPtr GlobalMapCache::build(
+    const std::vector<Keyframe::Ptr>& keyframes, double voxel_size, const MapSaveProgress& progress)
+{
     GlobalMapCache cache(voxel_size);
-    cache.update(keyframes, {});
+    cache.update(keyframes, {}, progress);
     return cache.cloud_;
 }
 
@@ -77,6 +83,13 @@ void GlobalMapCache::markFullRebuildRequired()
 GlobalMapCache::PointCloudConstPtr GlobalMapCache::update(
     const std::vector<Keyframe::Ptr>& keyframes,
     const KeyframeMapRevision& map_revision)
+{
+    return update(keyframes, map_revision, {});
+}
+
+GlobalMapCache::PointCloudConstPtr GlobalMapCache::update(
+    const std::vector<Keyframe::Ptr>& keyframes, const KeyframeMapRevision& map_revision,
+    const MapSaveProgress& progress)
 {
     if (!full_rebuild_required_ && cached_map_revision_ == map_revision) {
         return cloud_;
@@ -130,7 +143,9 @@ GlobalMapCache::PointCloudConstPtr GlobalMapCache::update(
     }
 
     bool changed = false;
-    for (const auto& keyframe : ordered) {
+    if (progress) progress("atlas_merge", 0, ordered.size());
+    for (std::size_t i = 0; i < ordered.size(); ++i) {
+        const auto& keyframe = ordered[i];
         if (cached_keyframe_ids_.count(keyframe->id) != 0) {
             continue;
         }
@@ -138,9 +153,11 @@ GlobalMapCache::PointCloudConstPtr GlobalMapCache::update(
             cached_keyframe_ids_.insert(keyframe->id);
             changed = true;
         }
+        if (progress) progress("atlas_merge", i + 1, ordered.size());
     }
 
     if (changed && useVoxelGrid()) {
+        if (progress) progress("atlas_voxels", 0, 0);
         rebuildCloudFromVoxelCache();
     } else if (changed) {
         finalizeRawCloud();

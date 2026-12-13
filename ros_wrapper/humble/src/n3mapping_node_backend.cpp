@@ -22,6 +22,8 @@ void N3MappingNode::spinOnce(rclcpp::Executor &executor)
 void N3MappingNode::syncCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr& cloud,
                   const nav_msgs::msg::Odometry::ConstSharedPtr& odom)
 {
+    if (!core::isBodyFrameCloud(cloud->header.frame_id, odom->child_frame_id, config_.body_frame))
+        return;
     if (run_mode_ == CoreRunMode::LOCALIZATION) {
         pending_localization_frame_.submit(toCoreTimeStamp(cloud->header.stamp).nsec,
                                           SynchronizedFrame{cloud, odom});
@@ -162,7 +164,8 @@ void N3MappingNode::processSynchronizedFrame(const sensor_msgs::msg::PointCloud2
 
 void N3MappingNode::denseOdomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr odom_msg)
 {
-    if (!n3mapping_core_ || run_mode_ != CoreRunMode::MAPPING) {
+    if (!n3mapping_core_ || run_mode_ != CoreRunMode::MAPPING ||
+        odom_msg->child_frame_id != config_.body_frame) {
         return;
     }
 

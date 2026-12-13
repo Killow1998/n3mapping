@@ -30,6 +30,7 @@ def build_fake_product_elf(
     build_type: str = "Release",
     research_tools: str = "OFF",
     delegate_script: Path | None = None,
+    ros_version: str = "2",
 ) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     core_source = root / "fake_core.c"
@@ -55,7 +56,11 @@ def build_fake_product_elf(
     touch_symbol = "n3mapping_fake_core"
     if runtime_node:
         wrapper_source = root / "fake_wrapper.c"
-        wrapper_library = root / "libn3mapping_humble_wrapper.so"
+        link_name = (
+            "n3mapping_noetic_wrapper" if ros_version == "1"
+            else "n3mapping_humble_wrapper"
+        )
+        wrapper_library = root / f"lib{link_name}.so"
         if not wrapper_library.exists():
             wrapper_source.write_text(
                 "extern int n3mapping_fake_core(void);\n"
@@ -69,7 +74,7 @@ def build_fake_product_elf(
                     "cc",
                     "-shared",
                     "-fPIC",
-                    "-Wl,-soname,libn3mapping_humble_wrapper.so",
+                    f"-Wl,-soname,{wrapper_library.name}",
                     "-Wl,--disable-new-dtags,-rpath,$ORIGIN",
                     "-L",
                     str(root),
@@ -79,7 +84,6 @@ def build_fake_product_elf(
                     "-ln3mapping_core",
                 ]
             )
-        link_name = "n3mapping_humble_wrapper"
         touch_symbol = "n3mapping_fake_wrapper"
 
     identity = json.dumps(

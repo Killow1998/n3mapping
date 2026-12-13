@@ -263,18 +263,16 @@ MatchResult WorldLocalizing::registerTracking(
            recovery.fitness_score >= config_.gicp_fitness_threshold ||
            recovery.inlier_ratio < config_.reloc_min_inlier_ratio) &&
           debug_event.nearest_kf_id >= 0 && localization_atlas_->loaded()) {
-        const auto nearest_kf = keyframe_manager_.getKeyframe(debug_event.nearest_kf_id);
-        if (nearest_kf && nearest_kf->cloud) {
-          const auto pair_target = tracking_targets_->acquireLocal(nearest_kf->id, 0);
-          const auto pair = pair_target.target
-              ? retry_alignment(*pair_target.target, local)
-              : MatchResult{};
-          debug_event.retry_registration_ms += pair_target.submap_build_ms + pair_target.target_prepare_ms;
-          if (admit_recovery(pair)) {
-            recovery = pair;
-            recovery_pair_target = pair_target.target;
-            prepared_target = recovery_pair_target.get();
-          }
+        const auto pair_target = tracking_targets_->acquireLocal(debug_event.nearest_kf_id, 0,
+            [&] { return compactKeyframeCloudInMap(debug_event.nearest_kf_id); });
+        const auto pair = pair_target.submap_points > 0
+            ? retry_alignment(*pair_target.target, local)
+            : MatchResult{};
+        debug_event.retry_registration_ms += pair_target.submap_build_ms + pair_target.target_prepare_ms;
+        if (admit_recovery(pair)) {
+          recovery = pair;
+          recovery_pair_target = pair_target.target;
+          prepared_target = recovery_pair_target.get();
         }
       }
 

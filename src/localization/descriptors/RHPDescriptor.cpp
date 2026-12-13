@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <Eigen/Eigenvalues>
+#include <pcl/common/point_tests.h>
 #include "n3mapping/pcl_compat.h"
 
 namespace n3mapping {
@@ -26,6 +27,10 @@ Eigen::Matrix3d RHPDescriptor::computePCAAlignment(const CloudT &cloud,
   cov /= static_cast<double>(cloud.size());
 
   Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d> solver(cov);
+  if (solver.info() != Eigen::Success) {
+    if (confidence) *confidence = 0.0;
+    return Eigen::Matrix3d::Identity();
+  }
 
   Eigen::Vector2d principal = solver.eigenvectors().col(1);
 
@@ -34,7 +39,7 @@ Eigen::Matrix3d RHPDescriptor::computePCAAlignment(const CloudT &cloud,
   if (confidence) {
     const double l1 = std::max(0.0, solver.eigenvalues()(1));
     const double l2 = std::max(0.0, solver.eigenvalues()(0));
-    *confidence = solver.info() == Eigen::Success && l1 + l2 > 1e-9
+    *confidence = l1 + l2 > 1e-9
                       ? std::clamp((l1 - l2) / (l1 + l2), 0.0, 1.0)
                       : 0.0;
   }
@@ -82,8 +87,8 @@ RHPDCells RHPDescriptor::projectToPlane(
         double v1 = getCoord(pt, axis1);
         double vh = getCoord(pt, height_axis);
 
-        if (v0 < r0_min || v0 >= r0_max) continue;
-        if (v1 < r1_min || v1 >= r1_max) continue;
+        if (!(v0 >= r0_min && v0 < r0_max && v1 >= r1_min && v1 < r1_max) ||
+            !std::isfinite(vh)) continue;
 
         int i0 = static_cast<int>((v0 - r0_min) / r0_range * B);
         int i1 = static_cast<int>((v1 - r1_min) / r1_range * B);
@@ -146,7 +151,20 @@ RHPDHeadingPtr RHPDescriptor::computeHeading(const CloudT::Ptr& cloud) const {
     return computeRHPDHeading(*cloud, params_.heading);
 }
 
-RHPDescriptor::Place RHPDescriptor::computeImpl(const CloudT::Ptr& cloud, RHPDHeadingPtr* heading) const {
+RHPDescriptor::Place RHPDescriptor::computeImpl(const CloudT::Ptr& input, RHPDHeadingPtr* heading) const {
+    auto cloud = input;
+    if (input) {
+        const auto finite = [](const auto& point) { return pcl::isFinite(point); };
+        const auto invalid = std::find_if_not(input->begin(), input->end(), finite);
+        if (invalid != input->end()) {
+            cloud = pcl::make_shared<CloudT>();
+            cloud->reserve(input->size() - 1);
+            for (auto point = input->begin(); point != invalid; ++point)
+                cloud->push_back(*point);
+            for (auto point = std::next(invalid); point != input->end(); ++point)
+                if (finite(*point)) cloud->push_back(*point);
+        }
+    }
     if (!cloud || static_cast<int>(cloud->size()) < params_.min_points) {
         if (heading) *heading = computeHeading(cloud);
         return {};

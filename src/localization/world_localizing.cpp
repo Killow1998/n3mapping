@@ -45,6 +45,14 @@ Eigen::Isometry3d WorldLocalizing::getMapToOdomTransform() const {
   return T_map_odom_;
 }
 
+void WorldLocalizing::rebaseMapToOdomTransform(const Eigen::Isometry3d& correction) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  T_map_odom_ = correction * T_map_odom_;
+  remaining_map_shift_ = correction.linear() * remaining_map_shift_;
+  if (directional_proposal_)
+    *directional_proposal_ = correction.linear() * *directional_proposal_;
+}
+
 void WorldLocalizing::resetLocalizationState() {
   std::lock_guard<std::mutex> lock(mutex_);
   resetTrackingStateLocked();
@@ -144,6 +152,7 @@ void WorldLocalizing::installOptimizedReference(
     LocalizationAtlas& atlas, const Eigen::Isometry3d& correction) {
   std::lock_guard<std::mutex> lock(mutex_);
   localization_atlas_->swapData(atlas);
+  reference_atlas_indices_.clear();
   if (localization_atlas_->loaded()) {
     tracking_targets_->installLoadedReference(
         localization_atlas_->globalMap(), localization_atlas_->preparedTarget(),
@@ -153,22 +162,19 @@ void WorldLocalizing::installOptimizedReference(
   }
   loaded_atlas_revision_ = keyframe_manager_.revision();
   clearFreeSpaceReference();
-  if (config_.reloc_free_space_enable) {
-    free_space_grid_ = localization_atlas_->takeFreeSpaceGrid();
-    free_space_grid_revision_ = loaded_atlas_revision_;
-    if (free_space_grid_.valid()) free_space_grid_keyframes_ = keyframe_manager_.size();
-  }
   T_map_odom_ = correction * T_map_odom_;
   remaining_map_shift_.setZero();
   directional_proposal_.reset();
   query_builder_.reset();
   hypothesis_manager_.reset();
   releaseSearchPreparation();
+  if (config_.reloc_free_space_enable) rebuildFreeSpaceGridIfNeeded();
 }
 
 bool WorldLocalizing::loadLocalizationAtlas(const std::string &map_path,
                                             std::string *error,
-                                            LoopDetector* restore_descriptors) {
+                                            LoopDetector* restore_descriptors,
+                                            const std::string& map_sha256) {
   localization_atlas_->clear();
   clearFreeSpaceReference();
   reference_atlas_indices_.clear();
@@ -185,7 +191,11 @@ bool WorldLocalizing::loadLocalizationAtlas(const std::string &map_path,
   LocalizationAtlasStats stats;
   std::string rebuild_reason;
   const bool auto_prepare = config_.reloc_atlas_path.empty();
-  if (!localization_atlas_->load(map_path, atlas_path, &stats, &rebuild_reason, auto_prepare)) {
+  const bool loaded = map_sha256.empty()
+      ? localization_atlas_->load(map_path, atlas_path, &stats, &rebuild_reason, auto_prepare)
+      : localization_atlas_->loadForMapSha256(
+          map_sha256, atlas_path, &stats, &rebuild_reason, auto_prepare);
+  if (!loaded) {
 
     if (!auto_prepare) {
       if (error) *error = rebuild_reason;
@@ -194,7 +204,7 @@ bool WorldLocalizing::loadLocalizationAtlas(const std::string &map_path,
     LogOperation rebuild("atlas_rebuild", atlas_path);
     logEvent("atlas_rebuild_required", "path=" + atlas_path + " reason=" + rebuild_reason);
     if (!localization_atlas_->compileAndSave(map_path, keyframe_manager_.getAllKeyframes(),
-                                             atlas_path, true, &stats, error))
+                                             atlas_path, true, &stats, error, map_sha256))
       return false;
     LOG(INFO) << "[LocalizationAtlas] Updated " << atlas_path
               << " global_map_ms=" << stats.global_map_ms
@@ -263,6 +273,24 @@ bool WorldLocalizing::compactLoadedKeyframeClouds() {
 WorldLocalizing::PointCloudT::ConstPtr WorldLocalizing::atlasGlobalMap() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return localization_atlas_->globalMap();
+}
+
+WorldLocalizing::PointCloudT::Ptr WorldLocalizing::compactKeyframeCloudInMap(int64_t id) const {
+  const auto observed = reference_atlas_indices_.find(id);
+  if (observed == reference_atlas_indices_.end() || observed->second.empty()) return {};
+  auto cloud = pcl::make_shared<PointCloudT>();
+  cloud->reserve(observed->second.size());
+  const auto& global = *localization_atlas_->globalMap();
+  for (const auto index : observed->second) cloud->push_back(global[index]);
+  return cloud;
+}
+
+WorldLocalizing::PointCloudT::ConstPtr WorldLocalizing::keyframeCloudInMap(int64_t id) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto frame = keyframe_manager_.getKeyframe(id);
+  if (!frame) return {};
+  if (frame->cloud) return keyframe_manager_.buildLocalSubmap(id, 0);
+  return compactKeyframeCloudInMap(id);
 }
 
 std::string WorldLocalizing::atlasSourceMapSha256() const {

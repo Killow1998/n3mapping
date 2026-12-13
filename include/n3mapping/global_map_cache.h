@@ -13,6 +13,7 @@
 #include <pcl/point_types.h>
 
 #include "n3mapping/keyframe_map_revision.h"
+#include "n3mapping/core/map_save_progress.h"
 #include "n3mapping/keyframe.h"
 
 namespace n3mapping {
@@ -26,6 +27,8 @@ public:
     explicit GlobalMapCache(double voxel_size = 0.0);
 
     static PointCloudPtr build(const std::vector<Keyframe::Ptr>& keyframes, double voxel_size);
+    static PointCloudPtr build(const std::vector<Keyframe::Ptr>& keyframes, double voxel_size,
+                               const MapSaveProgress& progress);
     static std::map<int64_t, std::vector<std::uint32_t>> observedVoxels(
         const std::vector<Keyframe::Ptr>& keyframes, const PointCloud& atlas, double voxel_size);
     void setVoxelSize(double voxel_size);
@@ -44,6 +47,8 @@ public:
     bool fullRebuildRequired() const { return full_rebuild_required_; }
 
 private:
+    PointCloudConstPtr update(const std::vector<Keyframe::Ptr>& keyframes,
+                              const KeyframeMapRevision& map_revision, const MapSaveProgress& progress);
     struct VoxelKey {
         std::int64_t x = 0;
         std::int64_t y = 0;

@@ -83,9 +83,10 @@ bool atlasDescriptorsCurrent(const Config& config, const LocalizationAtlasData& 
 
 void encodeAtlasDescriptors(const Config &config,
                             const std::vector<Keyframe::Ptr> &keyframes,
-                            LocalizationAtlasData &data) {
+                            LocalizationAtlasData &data, const MapSaveProgress &progress) {
   if (!config.rhpd_enabled)
     return;
+  if (progress) progress("atlas_descriptors", 0, keyframes.size());
   RHPDescriptor descriptor(rhpdParamsFromConfig(config));
   data.set_frame_descriptor_config(descriptorConfig(config));
   data.set_loop_descriptor_config(catalogConfig(config) + " loop-descriptors-v1");
@@ -95,7 +96,8 @@ void encodeAtlasDescriptors(const Config &config,
   for (const auto &keyframe : keyframes)
     if (keyframe)
       snapshot.emplace(keyframe->id, keyframe);
-  for (const auto &keyframe : keyframes) {
+  for (std::size_t i = 0; i < keyframes.size(); ++i) {
+    const auto &keyframe = keyframes[i];
     if (!keyframe || !keyframe->cloud || keyframe->cloud->empty())
       continue;
     auto features = descriptor.computeWithHeading(keyframe->cloud);
@@ -120,7 +122,9 @@ void encodeAtlasDescriptors(const Config &config,
       frames.emplace(keyframe->id, std::make_shared<const RHPDPlace>(place));
       encodePlace(keyframe->id, place, *data.add_frame_descriptors());
     }
+    if (progress) progress("atlas_descriptors", i + 1, keyframes.size());
   }
+  if (progress) progress("atlas_places", 0, 0);
   const auto catalog = compileRelocalizationPlaceCatalog(
       config, keyframes, frames, submaps, headings);
   data.set_place_catalog_config(catalogConfig(config));

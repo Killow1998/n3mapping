@@ -45,6 +45,11 @@ frontends or terminal capture are separate artifacts/services.
 Default events cover process lifecycle, map load/save outcomes, backend and
 live-output state changes, relocalization locks, loop commits/rebases/stale jobs,
 and logging health. Existing detailed diagnostics retain their formats.
+In `submap_graph_trial.jsonl`, a small shadow checkpoint includes its pose arrays
+in the checkpoint record. If the arrays exceed the record limit, the checkpoint
+contains a `checkpoint_id` and the expected node and keyframe row counts. Join
+records with `record_type: detail` on that ID and order each kind by `offset`.
+The expected counts expose any details dropped by the logging queue.
 `/n3mapping/logging_status` publishes memory-resident counters once per wall-clock
 second on the independent live queue. Queue overflow, critical loss, oversized
 records, write failures, lost records, last failed destination and repaired tail

@@ -98,11 +98,11 @@ def main() -> int:
         node_argument = (
             args.node_executable
             if args.node_executable is not None
-            else Path(__file__).resolve().with_name("n3mapping_node")
+            else Path(__file__).absolute().with_name("n3mapping_node")
         )
         node_executable = node_argument.resolve()
         if (
-            node_argument.is_symlink()
+            (args.node_executable is not None and node_argument.is_symlink())
             or not node_executable.is_file()
             or not os.access(node_executable, os.X_OK)
         ):
@@ -110,8 +110,21 @@ def main() -> int:
                 f"node executable is not an executable regular file: "
                 f"{node_executable}"
             )
-        reject_parameter_overrides(args.ros_version, passthrough)
-        identity = read_product_build_identity(node_executable)
+        libraries = manifest["runtime_node_linked_product_libraries"]
+        wrapper_ros_version = (
+            "2" if "libn3mapping_humble_wrapper.so" in libraries else "1"
+        )
+        ros_version = args.ros_version or wrapper_ros_version
+        reject_parameter_overrides(ros_version, passthrough)
+        if ros_version != wrapper_ros_version:
+            raise BundleError(
+                f"ROS version {ros_version} does not match the Product Bundle's "
+                f"ROS {wrapper_ros_version} node wrapper"
+            )
+        identity = read_product_build_identity(
+            node_executable, expected_sha256=manifest["runtime_node_sha256"],
+            expected_libraries=libraries,
+        )
         require_runtime_node_identity(identity)
         if identity["commit"] != manifest["n3mapping_commit"]:
             raise BundleError(
@@ -124,23 +137,8 @@ def main() -> int:
             raise BundleError(
                 "node product profile does not match Product Bundle"
             )
-        if (
-            identity["executable_sha256"]
-            != manifest["runtime_node_sha256"]
-        ):
-            raise BundleError(
-                "node executable does not match Product Bundle identity"
-            )
-        if (
-            identity["linked_product_libraries"]
-            != manifest["runtime_node_linked_product_libraries"]
-        ):
-            raise BundleError(
-                "node linked product libraries do not match Product Bundle "
-                "identity"
-            )
         command = node_command(
-            bundle, node_executable, args.ros_version, passthrough
+            bundle, node_executable, ros_version, passthrough
         )
     except (BundleError, ProductIdentityError, OSError) as error:
         print(f"ERROR: {error}", file=sys.stderr)

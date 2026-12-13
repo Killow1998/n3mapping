@@ -84,6 +84,12 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
   }
 
   std::lock_guard<std::mutex> lock(mutex_);
+  const struct ReleaseRegistrationTargets {
+    std::vector<RelocHypothesis>& hypotheses;
+    ~ReleaseRegistrationTargets() {
+      for (auto& hypothesis : hypotheses) hypothesis.current_registration_target.reset();
+    }
+  } release_targets{hypothesis_manager_.hypotheses()};
   result.state = has_ever_relocalized_ ? RelocalizationState::LOST
                                        : RelocalizationState::SEARCHING;
 
@@ -165,7 +171,7 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
   const auto next_search_offset = candidates.size() >= page_size
       ? search_offset_ + page_size : 0;
   if (candidates.empty()) search_offset_ = 0;
-  if (starting && candidates.empty()) {
+  if (starting && candidates.empty() && !has_ever_relocalized_) {
     finish_debug("rejected", "no_candidates");
     return completed_result();
   }
@@ -281,8 +287,9 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
                                 motion_baseline, nullptr, odom_pose);
   bool rejected_current_geometry = false;
   if (!decision.temporal_window_pending && decision.accepted &&
-      std::find(currently_registered.begin(), currently_registered.end(), top1) ==
-          currently_registered.end()) {
+      (!top1->current_registration_target ||
+       std::find(currently_registered.begin(), currently_registered.end(), top1) ==
+           currently_registered.end())) {
     decision.accepted = false;
     decision.reject_reason = "current_registration_unverified";
     rejected_current_geometry = true;
@@ -295,8 +302,7 @@ RelocResult WorldLocalizing::relocalize(const PointCloudT::Ptr &cloud,
   if (!decision.temporal_window_pending && decision.accepted) {
     const auto started = std::chrono::steady_clock::now();
     prepare_query();
-    const auto target = target_provider_->getTarget(
-        makeRelocTargetRequest(top1->last_match_id));
+    const auto& target = *top1->current_registration_target;
     const auto fixed_started = std::chrono::steady_clock::now();
     const MatchMetric metric{small_gicp::RegistrationSetting::PLANE_ICP,
                              config_.gicp_downsampling_resolution,

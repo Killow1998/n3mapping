@@ -57,6 +57,7 @@ WorldLocalizing::confirmRelocalization(
     RelocTargetRequest target_request = makeRelocTargetRequest(nearest_kf_id);
     const PreparedRelocTarget prepared_target =
         target_provider_->getTarget(target_request);
+    std::shared_ptr<const PreparedRelocTarget> registration_target;
     cost.target_build_ms += prepared_target.metrics.target_build_ms;
     cost.target_prepare_ms += prepared_target.metrics.target_prepare_ms;
     cost.target_builds += prepared_target.metrics.target_builds;
@@ -185,8 +186,12 @@ WorldLocalizing::confirmRelocalization(
       hyp.num_updates += 1;
       const bool current_geometry_valid = evaluateRelocMatchQuality(mr, config_).accepted;
       if (current_geometry_valid) {
-        if (current_registration_converged)
+        if (current_registration_converged) {
           currently_registered.push_back(&hyp);
+          if (!registration_target)
+            registration_target = std::make_shared<const PreparedRelocTarget>(prepared_target);
+          hyp.current_registration_target = registration_target;
+        }
         hyp.T_map_odom = selected_pose * odom_pose.inverse();
         hyp.metric = mr.metric;
         hyp.last_registration_information = mr.information;

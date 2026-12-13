@@ -141,8 +141,9 @@ void N3MappingNode::liveOdomCallback(nav_msgs::msg::Odometry::ConstSharedPtr odo
 void N3MappingNode::liveCloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr& cloud,
                        const nav_msgs::msg::Odometry::ConstSharedPtr& odom)
 {
-    if (shutdown_called_ || cloud->header.frame_id != odom->child_frame_id ||
-        odom->child_frame_id != config_.body_frame) return;
+    if (shutdown_called_ ||
+        !core::isBodyFrameCloud(cloud->header.frame_id, odom->child_frame_id, config_.body_frame))
+        return;
     cloud_body_pub_->publish(*cloud);
     const auto emission = realtime_output_->observeCloud(
         toCoreOdometrySource(*odom), liveOutputNow(),

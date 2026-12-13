@@ -74,6 +74,7 @@ public:
                              const Eigen::Isometry3d &odom_pose);
   bool isRelocalized() const;
   Eigen::Isometry3d getMapToOdomTransform() const;
+  void rebaseMapToOdomTransform(const Eigen::Isometry3d& correction);
   void reset();
 
   void resetLocalizationState();
@@ -105,10 +106,12 @@ public:
   int64_t getLastMatchedKeyframeId() const;
   bool loadLocalizationAtlas(const std::string &map_path,
                              std::string *error = nullptr,
-                             LoopDetector* restore_descriptors = nullptr);
+                             LoopDetector* restore_descriptors = nullptr,
+                             const std::string& map_sha256 = {});
   bool localizationAtlasLoaded() const;
   bool compactLoadedKeyframeClouds();
   PointCloudT::ConstPtr atlasGlobalMap() const;
+  PointCloudT::ConstPtr keyframeCloudInMap(int64_t id) const;
   std::string atlasSourceMapSha256() const;
   RegistrationSeedProbeResult
   probeRegistrationSeeds(const PointCloudT::Ptr &cloud,
@@ -123,6 +126,7 @@ private:
   friend class test::FreeSpaceVetoTest;
 
   std::map<int64_t, std::vector<std::uint32_t>> reference_atlas_indices_;
+  PointCloudT::Ptr compactKeyframeCloudInMap(int64_t id) const;
   using RelocHypothesis = RelocalizationHypothesis;
 
   void appendTrackingRecovery(

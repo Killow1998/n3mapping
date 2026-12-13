@@ -1,5 +1,7 @@
 #pragma once
 
+#include "n3mapping/core/map_save_progress.h"
+#include <iosfwd>
 #include <string>
 #include <vector>
 #include <memory>
@@ -58,6 +60,14 @@ public:
                  const std::vector<core::DenseTrajectoryPose>& dense_optimized_trajectory,
                  const core::DenseTrajectoryMetadata& dense_trajectory_metadata,
                  const SubmapBuilder* submap_builder);
+    bool saveMap(const std::string& filepath,
+                 const std::vector<Keyframe::Ptr>& keyframes,
+                 const std::vector<MapSessionInfo>& sessions,
+                 const GraphOptimizer& optimizer,
+                 const std::vector<core::DenseTrajectoryPose>& dense_optimized_trajectory,
+                 const core::DenseTrajectoryMetadata& dense_trajectory_metadata,
+                 const SubmapBuilder* submap_builder,
+                 const MapSaveProgress& progress);
 
     bool loadMap(const std::string& filepath,
                  KeyframeManager& keyframe_manager,
@@ -106,7 +116,8 @@ public:
                  std::vector<core::DenseTrajectoryPose>* dense_optimized_trajectory,
                  core::DenseTrajectoryMetadata* dense_trajectory_metadata,
                  const PbstreamLoadOptions& options,
-                 SubmapBuilder* submap_builder);
+                 SubmapBuilder* submap_builder,
+                 std::istream* snapshot = nullptr);
 
     static bool saveGlobalMap(const std::string& filepath,
                               const pcl::PointCloud<pcl::PointXYZI>& cloud);

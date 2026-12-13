@@ -13,7 +13,8 @@ void N3MappingCore::recordDenseTrajectoryPose(
     const Eigen::Isometry3d &pose_world_lidar) {
   if (!external_dense_trajectory_recording_enabled_ ||
       mode != CoreRunMode::MAPPING || !std::isfinite(timestamp) ||
-      !pose_world_lidar.matrix().array().isFinite().all()) {
+      !isFiniteRigidPose(pose_world_lidar) ||
+      (config_.odom_sanity_enable && odometry_sanity_.verdict().consecutive > 0)) {
     return;
   }
 
@@ -25,7 +26,7 @@ void N3MappingCore::appendDenseTrajectorySample(
     int64_t anchor_keyframe_id, const Eigen::Isometry3d &anchor_raw_pose,
     bool use_bracketing_correction) {
   core::AnchoredDenseTrajectorySample sample;
-  sample.seq = static_cast<uint64_t>(dense_trajectory_samples_.size());
+  sample.seq = dense_trajectory_samples_.empty() ? 0 : dense_trajectory_samples_.back().seq + 1;
   sample.timestamp = timestamp;
   sample.pose_world_lidar_raw = raw_pose;
   sample.anchor_keyframe_id = anchor_keyframe_id;

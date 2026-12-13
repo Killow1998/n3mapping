@@ -3,6 +3,8 @@
 #include "n3mapping/async_log.h"
 #include "n3mapping/n3map_proto_utils.h"
 #include "n3map.pb.h"
+#include "../map_io/map_publication_lock.h"
+#include <fstream>
 #include <limits>
 #include <utility>
 #include <glog/logging.h>
@@ -54,6 +56,12 @@ std::vector<core::AnchoredDenseTrajectorySample> anchorDenseTrajectory(
 bool N3MappingCore::loadMap(const std::string &map_path) {
   LogOperation operation("map_load", map_path);
   try {
+    MapPublicationLock publication(map_path, LOCK_SH);
+    if (!publication || !std::filesystem::is_regular_file(map_path)) {
+      LOG(ERROR) << "Cannot open a map snapshot: " << map_path;
+      return false;
+    }
+    std::ifstream snapshot(map_path, std::ios::binary);
     auto candidate = std::make_unique<core::N3MappingSession>(config_);
     std::vector<core::DenseTrajectoryPose> loaded_dense_optimized;
     core::DenseTrajectoryMetadata loaded_dense_metadata;
@@ -63,7 +71,7 @@ bool N3MappingCore::loadMap(const std::string &map_path) {
     if (!candidate->serializer.loadMap(
             map_path, candidate->keyframes, candidate->detector,
             candidate->optimizer, &loaded_dense_optimized,
-            &loaded_dense_metadata, options, &candidate->submaps)) {
+            &loaded_dense_metadata, options, &candidate->submaps, &snapshot)) {
       return false;
     }
     if (!candidate->resuming.initializeFromLoadedMap()) {
@@ -71,8 +79,16 @@ bool N3MappingCore::loadMap(const std::string &map_path) {
     }
 
     std::string atlas_error;
-    if (!candidate->localizer.loadLocalizationAtlas(map_path,
-                                                            &atlas_error, &candidate->detector)) {
+    std::string map_sha256;
+    if (config_.reloc_atlas_enable) {
+      map_sha256 = LocalizationAtlas::streamSha256(snapshot, &atlas_error);
+      if (map_sha256.empty()) {
+        LOG(ERROR) << "Cannot identify the map snapshot: " << atlas_error;
+        return false;
+      }
+    }
+    if (!candidate->localizer.loadLocalizationAtlas(
+            map_path, &atlas_error, &candidate->detector, map_sha256)) {
       LOG(ERROR) << "Failed to load localization atlas: " << atlas_error << '\n';
       return false;
     }
@@ -112,31 +128,38 @@ bool N3MappingCore::loadMap(const std::string &map_path) {
   }
 }
 
-bool N3MappingCore::restoreLocalizationKeyframeClouds() {
-  if (compact_localization_map_path_.empty()) return true;
+bool N3MappingCore::readLocalizationKeyframeClouds(
+    std::map<int64_t, Keyframe::PointCloudT::Ptr>& clouds) const {
   std::string error;
-  const auto hash = LocalizationAtlas::fileSha256(compact_localization_map_path_, &error);
+  std::error_code status_error;
+  if (!std::filesystem::is_regular_file(compact_localization_map_path_, status_error)) {
+    LOG(ERROR) << "Localization snapshot is unavailable: " << compact_localization_map_path_;
+    return false;
+  }
+  std::ifstream snapshot(compact_localization_map_path_, std::ios::binary);
+  N3Map map;
+  if (!readN3MapProtoFromStream(snapshot, &map, &error)) {
+    LOG(ERROR) << "Cannot restore the localization map keyframes: " << error;
+    return false;
+  }
+  const auto hash = LocalizationAtlas::streamSha256(snapshot, &error);
   if (hash.empty() || hash != session_->localizer.atlasSourceMapSha256()) {
     LOG(ERROR) << "The loaded localization map changed or became unreadable: " << error;
     return false;
   }
-  N3Map map;
-  if (!readN3MapProtoFromFile(compact_localization_map_path_, &map, &error)) {
-    LOG(ERROR) << "Cannot restore the localization map keyframes: " << error;
-    return false;
-  }
-  std::map<int64_t, Keyframe::PointCloudT::Ptr> clouds;
   for (const auto& frame : map.keyframes()) {
     Keyframe::PointCloudT::Ptr cloud;
     if (!pointCloudFromProto(frame.cloud(), &cloud, &error)) {
       LOG(ERROR) << "Cannot restore localization map keyframe " << frame.id() << ": " << error;
       return false;
     }
-    clouds.emplace(frame.id(), std::move(cloud));
+    if (cloud->empty() || !session_->keyframes.getKeyframe(frame.id()) ||
+        !clouds.emplace(frame.id(), std::move(cloud)).second) {
+      LOG(ERROR) << "Restored cloud does not match loaded keyframe " << frame.id();
+      return false;
+    }
   }
-  session_->keyframes.replaceKeyframeClouds(clouds);
-  compact_localization_map_path_.clear();
-  return true;
+  return clouds.size() == session_->keyframes.size();
 }
 
 core::LioFrame::PointCloud::ConstPtr N3MappingCore::compactLocalizationCloud() const {

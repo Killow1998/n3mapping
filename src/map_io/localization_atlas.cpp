@@ -24,6 +24,7 @@
 
 #include <openssl/evp.h>
 #include <ext/stdio_filebuf.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "n3mapping/pcl_compat.h"
@@ -98,6 +99,12 @@ std::string LocalizationAtlas::fileSha256(const std::string& path, std::string* 
         setError(error, "cannot open file for SHA-256: " + path);
         return {};
     }
+    return streamSha256(input, error);
+}
+
+std::string LocalizationAtlas::streamSha256(std::istream& input, std::string* error) {
+    input.clear();
+    input.seekg(0);
     EVP_MD_CTX* context = EVP_MD_CTX_new();
     if (!context || EVP_DigestInit_ex(context, EVP_sha256(), nullptr) != 1) {
         if (context) EVP_MD_CTX_free(context);
@@ -156,18 +163,25 @@ std::string LocalizationAtlas::configSha256(const Config& config) {
 
 bool LocalizationAtlas::prepare(const std::vector<Keyframe::Ptr>& keyframes,
                                 LocalizationAtlasStats* stats) {
+    return prepare(keyframes, stats, {});
+}
+
+bool LocalizationAtlas::prepare(const std::vector<Keyframe::Ptr>& keyframes,
+                                LocalizationAtlasStats* stats, const MapSaveProgress& progress) {
     clear();
     LocalizationAtlasStats local_stats;
     local_stats.keyframe_count = keyframes.size();
     auto start = Clock::now();
-    global_map_ = GlobalMapCache::build(keyframes, std::max(1e-3, config_.global_map_voxel_size));
+    global_map_ = GlobalMapCache::build(keyframes, std::max(1e-3, config_.global_map_voxel_size), progress);
     local_stats.global_map_ms = elapsedMs(start);
     if (!global_map_ || global_map_->empty()) {
 
         return false;
     }
     local_stats.global_point_count = global_map_->size();
+    if (progress) progress("atlas_blocks", 0, 0);
     blocks_ = std::make_shared<SpatialPointBlocks>(*global_map_);
+    if (progress) progress("atlas_geometry", 0, 0);
     start = Clock::now();
     prepared_target_ = matcher_.prepareTargetCloud(global_map_,
         shareAtlasRefineLevel(config_) ? PointCloudMatcher::TargetFeatures::SharedRefine
@@ -180,6 +194,17 @@ bool LocalizationAtlas::prepare(const std::vector<Keyframe::Ptr>& keyframes,
         return false;
     }
 
+    if (config_.reloc_free_space_enable && config_.reloc_free_space_map_pcd.empty()) {
+        if (progress) progress("atlas_free_space", 0, 0);
+        const auto grid_start = Clock::now();
+        std::vector<Eigen::Vector3d> origins;
+        origins.reserve(keyframes.size());
+        for (const auto& frame : keyframes)
+            if (frame && frame->isValid()) origins.push_back(frame->pose_optimized.translation());
+        free_space_grid_.build(*global_map_, origins, config_.reloc_free_space_resolution,
+            config_.reloc_free_space_max_ray_length, config_.reloc_free_space_occupied_min_points);
+        local_stats.free_space_prepare_ms = elapsedMs(grid_start);
+    }
     config_sha256_ = configSha256(config_);
     loaded_ = true;
     if (stats) *stats = local_stats;
@@ -210,7 +235,15 @@ FreeSpaceGrid LocalizationAtlas::takeFreeSpaceGrid() {
 bool LocalizationAtlas::compileAndSave(
     const std::string& map_path, const std::vector<Keyframe::Ptr>& keyframes,
     const std::string& atlas_path, bool overwrite,
-    LocalizationAtlasStats* stats, std::string* error) {
+    LocalizationAtlasStats* stats, std::string* error,
+    const std::string& expected_map_sha256) {
+    return compileAndSave(map_path, keyframes, atlas_path, overwrite, stats, error, expected_map_sha256, {});
+}
+
+bool LocalizationAtlas::compileAndSave(
+    const std::string& map_path, const std::vector<Keyframe::Ptr>& keyframes,
+    const std::string& atlas_path, bool overwrite, LocalizationAtlasStats* stats, std::string* error,
+    const std::string& expected_map_sha256, const MapSaveProgress& progress) {
     clear();
     if (keyframes.empty()) {
         setError(error, "cannot compile atlas without keyframes");
@@ -221,6 +254,10 @@ bool LocalizationAtlas::compileAndSave(
         return false;
     }
     std::error_code ec;
+    if (std::filesystem::equivalent(map_path, atlas_path, ec)) {
+        setError(error, "atlas output matches the input map");
+        return false;
+    }
     if (!overwrite && std::filesystem::exists(atlas_path, ec)) {
         setError(error, "atlas output already exists");
         return false;
@@ -229,7 +266,11 @@ bool LocalizationAtlas::compileAndSave(
     LocalizationAtlasStats local_stats;
     auto map_sha256 = fileSha256(map_path, error);
     if (map_sha256.empty()) return false;
-    if (!prepare(keyframes, &local_stats)) {
+    if (!expected_map_sha256.empty() && map_sha256 != expected_map_sha256) {
+        setError(error, "source map changed before atlas compilation");
+        return false;
+    }
+    if (!prepare(keyframes, &local_stats, progress)) {
         setError(error, "failed to prepare global atlas target");
         return false;
     }
@@ -254,25 +295,17 @@ bool LocalizationAtlas::compileAndSave(
     }
 
     const auto descriptor_start = Clock::now();
-    encodeAtlasDescriptors(config_, keyframes, data);
+    encodeAtlasDescriptors(config_, keyframes, data, progress);
     if (!decodeAtlasDescriptors(config_, data, frame_descriptors_, submap_descriptors_,
                                heading_descriptors_, place_catalog_, place_catalog_ready_, error))
         return false;
     local_stats.descriptor_prepare_ms = elapsedMs(descriptor_start);
 
-    if (config_.reloc_free_space_enable && config_.reloc_free_space_map_pcd.empty()) {
-        const auto grid_start = Clock::now();
+    if (config_.reloc_free_space_enable && config_.reloc_free_space_map_pcd.empty())
         data.set_free_space_config(freeSpaceConfig(config_));
-        std::vector<Eigen::Vector3d> origins;
-        origins.reserve(keyframes.size());
-        for (const auto& frame : keyframes)
-            if (frame && frame->isValid()) origins.push_back(frame->pose_optimized.translation());
-        free_space_grid_.build(*global_map_, origins, config_.reloc_free_space_resolution,
-            config_.reloc_free_space_max_ray_length, config_.reloc_free_space_occupied_min_points);
-        local_stats.free_space_prepare_ms = elapsedMs(grid_start);
-    }
 
     const auto start = Clock::now();
+    if (progress) progress("atlas_write", 0, 0);
     const std::filesystem::path output(atlas_path);
     if (!output.parent_path().empty()) {
         std::filesystem::create_directories(output.parent_path(), ec);
@@ -294,6 +327,14 @@ bool LocalizationAtlas::compileAndSave(
     } temporary{std::move(temporary_name)};
     {
         __gnu_cxx::stdio_filebuf<char> buffer(temporary_fd, std::ios::out | std::ios::binary);
+        struct stat source_mode {};
+        const bool replacing = overwrite && ::stat(output.c_str(), &source_mode) == 0;
+        if ((!replacing && ::stat(map_path.c_str(), &source_mode) != 0) ||
+            ::fchmod(temporary_fd, replacing ? (source_mode.st_mode & 0666)
+                                            : ((source_mode.st_mode & 0444) | 0200)) != 0) {
+            setError(error, "failed to set atlas output permissions");
+            return false;
+        }
         std::ostream stream(&buffer);
         const bool written = atlas_codec::writeAtlas(
             stream, data, *global_map_, prepared_target_, free_space_grid_, error);
@@ -307,6 +348,7 @@ bool LocalizationAtlas::compileAndSave(
 
     prepared_target_ = {};
     data.Clear();
+    if (progress) progress("atlas_verify", 0, 0);
     const auto mapped_started = Clock::now();
     if (!registration_detail::loadMappedAtlas(temporary.path, data,
             prepared_target_, mapping_, error)) {

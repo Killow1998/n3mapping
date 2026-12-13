@@ -150,7 +150,8 @@ bool MapSerializer::loadMap(const std::string& filepath,
                             std::vector<core::DenseTrajectoryPose>* dense_optimized_trajectory,
                             core::DenseTrajectoryMetadata* dense_trajectory_metadata,
                             const PbstreamLoadOptions& options,
-                            SubmapBuilder* submap_builder) {
+                            SubmapBuilder* submap_builder,
+                            std::istream* snapshot) {
     try {
         using Clock = std::chrono::steady_clock;
         const auto started = Clock::now();
@@ -163,7 +164,10 @@ bool MapSerializer::loadMap(const std::string& filepath,
         };
         n3mapping::N3Map map_proto;
         std::string read_error;
-        if (!readN3MapProtoFromFile(filepath, &map_proto, &read_error)) {
+        const bool read = snapshot
+            ? readN3MapProtoFromStream(*snapshot, &map_proto, &read_error)
+            : readN3MapProtoFromFile(filepath, &map_proto, &read_error);
+        if (!read) {
             LOG(ERROR) << "[MapSerializer] Reject map: " << read_error;
             return false;
         }

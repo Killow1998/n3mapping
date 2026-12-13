@@ -44,6 +44,7 @@ public:
   bool drain(std::chrono::milliseconds timeout = std::chrono::seconds(5));
   void stop();
   const std::string& directory() const;
+  std::size_t maxRecordBytes() const;
 private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

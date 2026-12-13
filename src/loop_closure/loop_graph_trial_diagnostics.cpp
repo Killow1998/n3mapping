@@ -219,9 +219,6 @@ LoopGraphTrialDiagnostics computeLoopGraphTrialDiagnostics(
 LoopGraphTrialDiagnostics computeLoopGraphTrialDiagnostics(
     const Config& config, const GraphOptimizer& graph,
     const std::vector<EdgeInfo>& candidate_edges) {
-    if (graph.fixedNodes().empty())
-        return computeLoopGraphTrialDiagnostics(
-            config, graph.getOptimizedPoses(), graph.getEdges(), candidate_edges);
     auto trial = graph.cloneCommitted();
     return evaluateGraphTrial(config, graph.getOptimizedPoses(), graph.getEdges(),
                               candidate_edges, *trial);

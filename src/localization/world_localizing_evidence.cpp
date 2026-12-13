@@ -256,9 +256,8 @@ double WorldLocalizing::computeRelocLogLikelihood(
   const double inlier_term = config_.reloc_reloc_inlier_weight *
                              std::max(0.0, match_result.inlier_ratio);
   const double fitness_term = -match_result.fitness_score / fit_scale;
-  const double desc_distance = std::isfinite(candidate.rhpd_distance)
-                                   ? candidate.rhpd_distance
-                                   : candidate.heading_distance;
+  const double desc_distance = candidate.fromRHPD() ? candidate.rhpd_distance
+      : candidate.fromHeading() ? candidate.heading_distance : 0.0;
   const double desc_term =
       -config_.reloc_reloc_desc_dist_weight * desc_distance;
   return fitness_term + inlier_term + desc_term;
