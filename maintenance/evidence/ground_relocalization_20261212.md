@@ -62,3 +62,12 @@ and requiring the known correct locks passed on both distributions. Humble
 reran the affected CLI case (1.51 s); the offline Noetic container reran
 all 59/59 (133.13 s), including the route test (62.82 s). Both distributions
 passed the native ROS map-extension E2E. No robot installation was changed.
+
+The [release CI](https://github.com/Killow1998/n3mapping/actions/runs/49081027814)
+passed both distributions. The [initial development CI](https://github.com/Killow1998/n3mapping/actions/runs/49081027852)
+failed only in the Humble research evaluation suite: its fake producer read
+Git metadata from the enclosing checkout, which the container did not own.
+Running that suite outside any checkout reproduced the five metadata errors.
+The fixture now commits its generated producer in its own temporary repository
+and checks the recorded revision and clean status. All 51 cases passed both
+inside and outside a checkout, without changing Git trust or the evaluator.

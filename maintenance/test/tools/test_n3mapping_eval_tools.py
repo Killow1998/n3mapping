@@ -18,11 +18,11 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-TOOLS_DIR = REPO_ROOT / "tools/evaluation"
-FIXTURE_CONTRACT = REPO_ROOT / "test" / "fixtures" / "eval_v2" / "frozen_contract.yaml"
+MAINTENANCE_ROOT = Path(__file__).resolve().parents[2]
+TOOLS_DIR = MAINTENANCE_ROOT / "tools/evaluation"
+FIXTURE_CONTRACT = MAINTENANCE_ROOT / "test" / "fixtures" / "eval_v2" / "frozen_contract.yaml"
 SYNTHETIC_FIXTURE_CONTRACT = (
-    REPO_ROOT / "test" / "fixtures" / "eval_v2" / "synthetic_frozen_contract.yaml"
+    MAINTENANCE_ROOT / "test" / "fixtures" / "eval_v2" / "synthetic_frozen_contract.yaml"
 )
 sys.path.insert(0, str(TOOLS_DIR))
 
@@ -622,19 +622,6 @@ print("fake synthetic producer complete")
     path.chmod(0o755)
 
 
-def _make_synthetic_gate_inputs(
-    root: Path,
-    second_episode_frames: int = 5,
-) -> tuple[Path, Path, Path]:
-    producer = root / "fake_synthetic_producer.py"
-    map_path = root / "target.n3map"
-    pose_manifest = root / "query_pose_manifest.csv"
-    _write_fake_synthetic_producer(producer)
-    map_path.write_bytes(b"synthetic-map-fixture\n")
-    _write_episode_pose_manifest(pose_manifest, second_episode_frames=second_episode_frames)
-    return producer, map_path, pose_manifest
-
-
 def _run_fake_gate(
     root: Path,
     name: str,
@@ -643,10 +630,21 @@ def _run_fake_gate(
     frame_period_s: float = 1.0,
     second_episode_frames: int = 5,
 ) -> Path:
-    producer, map_path, pose_manifest = _make_synthetic_gate_inputs(
-        root,
-        second_episode_frames=second_episode_frames,
+    repo = root / f"{name}_source"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    producer = repo / "fake_synthetic_producer.py"
+    _write_fake_synthetic_producer(producer)
+    subprocess.run(["git", "add", producer.name], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+         "commit", "-qm", "Synthetic producer"],
+        cwd=repo,
+        check=True,
     )
+    map_path = root / "target.n3map"
+    pose_manifest = root / "query_pose_manifest.csv"
+    map_path.write_bytes(b"synthetic-map-fixture\n")
+    _write_episode_pose_manifest(pose_manifest, second_episode_frames=second_episode_frames)
     output = root / name
     run_synthetic_gate(
         producer=producer,
@@ -656,7 +654,7 @@ def _run_fake_gate(
         frozen_contract=SYNTHETIC_FIXTURE_CONTRACT,
         dataset_id="synthetic_fixture_route",
         map_provenance="unit_test_fixture",
-        repo=REPO_ROOT,
+        repo=repo,
         producer_args=list(producer_args or []),
         split="p0s_shadow",
         frame_period_s=frame_period_s,
@@ -1536,6 +1534,13 @@ class SyntheticEvalGateTest(unittest.TestCase):
             self.assertFalse((run / "raw" / "producer_stage").exists())
 
             manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
+            self.assertFalse(manifest["dirty"])
+            self.assertEqual(
+                manifest["repo_sha"],
+                subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=run.parent / "synthetic_run_source", text=True
+                ).strip(),
+            )
             self.assertEqual(manifest["verdict_ceiling"], "SHADOW_ONLY")
             self.assertEqual(manifest["split"], "p0s_shadow")
             self.assertEqual(manifest["query_identity_capability"], "per_query_fnv1a64")
@@ -1643,23 +1648,12 @@ class SyntheticEvalGateTest(unittest.TestCase):
             with self.assertRaisesRegex(SyntheticGateError, "must equal 1.0"):
                 _run_fake_gate(root, "wrong_period", frame_period_s=0.5)
 
-            producer, map_path, pose_manifest = _make_synthetic_gate_inputs(root)
             output = root / "existing"
             output.mkdir()
             sentinel = output / "keep.txt"
             sentinel.write_text("keep\n", encoding="utf-8")
             with self.assertRaisesRegex(SyntheticGateError, "refusing to overwrite"):
-                run_synthetic_gate(
-                    producer=producer,
-                    output=output,
-                    map_path=map_path,
-                    query_pose_manifest=pose_manifest,
-                    frozen_contract=SYNTHETIC_FIXTURE_CONTRACT,
-                    dataset_id="synthetic_fixture_route",
-                    map_provenance="unit_test_fixture",
-                    repo=REPO_ROOT,
-                    producer_args=[],
-                )
+                _run_fake_gate(root, "existing")
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "keep\n")
 
     def test_strict_validator_rejects_tampered_synthetic_fingerprint(self) -> None:
