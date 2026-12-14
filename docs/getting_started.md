@@ -256,10 +256,8 @@ need a running ROS graph. Both ROS packages install the tool.
 
 ### Choose a starting area
 
-Supply the vertical distance from the floor to the point cloud frame origin
-and the desired grid spacing. The example uses a 53 cm mounting height and
-the 0.25 lock margin from the deployment configuration. Use the values for
-your own robot. For a quick preview, start with:
+Start with `--tier fast`. Supply the height of the point cloud frame origin
+above the floor (53 cm in this example) and the desired grid spacing.
 
 ```bash
 ros2 run n3mapping n3mapping_relocalizability_heatmap \
@@ -272,14 +270,25 @@ On Noetic replace `ros2 run` with `rosrun`. Choose a tier:
 
 | Option | Open locally | What it shows |
 | --- | --- | --- |
-| `--tier fast` | `fast.html` | Relative geometric strength on this map, without registration. Warm colors suggest where to verify first. |
-| `--tier precise` (grid default) | `grid.html` | Independent N3M cold starts, including missed and wrong locks. |
-| `--tier both` | `fast.html`, then `grid.html` | The preview is ready while the same command verifies **all** positions. |
+| `--tier fast` | `fast.html` | Rank starting areas by map geometry without running registration. |
+| `--tier precise` (grid default) | `grid.html` | Run cold starts with synthetic scans from the same map. |
+| `--tier both` | `fast.html`, then `grid.html` | Preview the area first, then simulate every sampled position. |
 
-The preview compares horizontal depth profiles, estimates the weakest planar
-constraint after accounting for yaw, and considers the distance to mapped
-viewpoints. Its rank is relative to the selected sites, **not** a success
-probability. Use the precise tier to choose a deployment area.
+Blue areas rank higher than orange areas. Click a point to see its percentile
+among the sampled positions on this map. The ranking combines how well nearby
+structures constrain horizontal motion with how different the view is from
+similar places, including on other floors.
+
+A high rank is **not** a success probability or a check for traversability.
+Verify candidate starts with fresh scans from a separate visit. Blank areas
+have not been evaluated.
+
+### Simulate cold starts
+
+Use the precise tier to check for ambiguity, missed locks and wrong locks
+under simulated disturbances. The query and reference share the same map,
+so even a perfect score does not establish real-world reliability. Set
+`--lock-min-margin` to match the deployment configuration.
 
 ```bash
 ros2 run n3mapping n3mapping_relocalizability_heatmap \
@@ -295,7 +304,7 @@ on memory-constrained machines to use one localizer. In parallel mode, use
 process-level CPU measurements; individual trial records omit `cpu_ms`
 because the process counter includes other workers.
 
-Choose a region and click a sample to inspect its headings. Red dots mark
+In `grid.html`, click a sample to inspect its headings. Red dots mark
 wrong locks, orange dots mark timeouts and gray cells lack observations.
 Blank areas are unevaluated. Both tiers also write JSON and a colored PCD.
 Only the precise JSON includes trial poses, decisions and costs.

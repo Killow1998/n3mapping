@@ -7,6 +7,7 @@ add_executable(n3mapping_relocalizability_heatmap
   ${map_tools}/grid_trials.cpp
   ${map_tools}/grid_report.cpp
   ${map_tools}/grid_preview.cpp
+  ${map_tools}/grid_sweep.cpp
 )
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${map_tools}/grid_view.html")
 file(READ "${map_tools}/grid_view.html" grid_view)

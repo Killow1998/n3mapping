@@ -158,7 +158,7 @@ tools. Keep the map and Atlas together when deploying to another machine.
 | Guide | Contents |
 | --- | --- |
 | [Build and setup](docs/getting_started.md) | Dependencies, ROS builds, configuration, Atlas preparation |
-| [Relocalization heatmaps](docs/getting_started.md#analyze-where-a-map-can-relocalize) | Preview start areas or simulate cold starts by position and heading |
+| [Relocalization heatmaps](docs/getting_started.md#analyze-where-a-map-can-relocalize) | Compare starting areas by geometry or simulate cold starts on the same map |
 | [ROS interface](docs/ros_interface.md) | Topics, services, coordinate frames, status and timing |
 | [Logging and DDS](docs/logging.md) | Log storage, health counters, local point-cloud transport |
 | [Field testing](docs/field_testing_zh.md) | Release installation and robot testing, in Chinese |
