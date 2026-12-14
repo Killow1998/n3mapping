@@ -138,7 +138,7 @@ bool saveGridRelocalization(const GridOptions &options, const std::string &map_p
   if (options.tier != GridTier::Precise) {
     report["schema"] = "n3mapping_ground_preview_v1";
     const auto envelope = recordEnvelope(frames[frames.size() / 2]->cloud);
-    report["cells"] = previewGrid(options, sites, frames, map, tilt, envelope, threads);
+    report["cells"] = previewGrid(options, sites, frames, *map, tilt, envelope, config, threads);
     if (!writeGridReport(output_dir, structure, report, true, error)) return false;
     std::clog << "Fast preview ready after " << elapsed() << " s (" << sites.size() << " sites)\n";
     if (options.tier == GridTier::Fast) return true;

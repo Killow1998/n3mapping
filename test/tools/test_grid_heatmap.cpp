@@ -29,10 +29,15 @@ TEST_F(LocalizationEpisode, PreviewAndParallelVerificationPreserveIndependentCol
   ASSERT_EQ(fast["cells"].size(), 4u);
   ASSERT_EQ(parallel["cells"].size(), 4u);
   ASSERT_EQ(serial["cells"].size(), 4u);
+  EXPECT_EQ(fast["cells"][0], fast["cells"][3]);
   for (int i = 0; i < 4; ++i) {
     const auto& c = fast["cells"][i];
     EXPECT_FALSE(c.isMember("success_rate"));
     EXPECT_TRUE(c["score"].isNumeric());
+    EXPECT_EQ(c["planar_support"].size(), 1u);
+    EXPECT_TRUE(c["profile_contrast"].isNumeric());
+    EXPECT_GT(c["rank_fraction"].asDouble(), 0.0);
+    EXPECT_LT(c["rank_fraction"].asDouble(), 1.0);
     EXPECT_EQ(c["x"].asDouble(), sites["cells"][i]["x"].asDouble());
     const auto& trial = parallel["cells"][i]["trials"][0];
     const auto& replay = serial["cells"][i]["trials"][0];

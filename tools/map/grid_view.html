@@ -33,6 +33,9 @@ canvas{width:100%;height:clamp(430px,68vh,1150px);display:block;background:#f5f8
 small,footer,p{font-size:13px;color:#596f7c}
 small{display:block}
 strong{font-size:29px;font-variant-numeric:tabular-nums;font-weight:600}
+main.preview{display:block}
+.preview aside{display:none}
+#rank{font-weight:600;font-variant-numeric:tabular-nums}
 h2{font-size:16px;font-weight:600;margin:0 0 10px}
 hr{border:none;border-top:1px solid #e2e8eb;margin:20px 0}
 table{width:100%;text-align:right;border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -61,8 +64,9 @@ footer{margin:0 3vw 20px}
   <canvas aria-label="地面重定位热力图"></canvas>
   <div class="legend"><span id="low"></span><i class="ramp"></i><span id="high"></span>
     <span id="risks"><i class="risk"></i> 曾误锁　<i class="risk" style="background:#ec942b"></i> 未锁定</span>
-    <i style="background:#bac4cc"></i>观测不足
-    <i style="background:#7b909d"></i>结构点
+    <span id="unknown"><i style="background:#bac4cc"></i> 观测不足</span>
+    <span><i style="background:#7b909d"></i> 结构点</span>
+    <output id="rank" hidden></output>
     <span id="mode"></span>
   </div>
 </section>
@@ -75,21 +79,22 @@ footer{margin:0 3vw 20px}
   <hr><small id="method"></small>
 </aside>
 </main>
-<footer>颜色仅在有支撑的区域过渡，空白处未评估。地面观测仅用于选点，不代表机器人可通行。</footer>
+<footer><span id="hint" hidden>蓝色区域可优先试定位。排名只比较本图采样点，不代表现场成功率。</span>空白处未评估，着色区域不代表可通行。</footer>
 <script>
 const el = id => document.getElementById(id);
 const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
 const fast = study.schema==='n3mapping_ground_preview_v1';
 const terrain = study.surface;
-el('tier').textContent=fast?'快速预览':'精确验证';
-el('risks').hidden=fast;
-if(fast)el('metric').replaceChildren(new Option('地图内相对排名','rank'),new Option('平面约束','geometry'));
+el('tier').textContent=fast?'综合排名':'同图模拟';
+document.querySelector('main').classList.toggle('preview',fast);
+el('metric').hidden=el('risks').hidden=el('unknown').hidden=fast;
+el('hint').hidden=el('rank').hidden=!fast;
 if(study.custom_sites && !terrain){
   el('blend').parentElement.hidden=true;
   el('samples').parentElement.hidden=true;
 }
 if(terrain){
-  el('samples').checked=true;
+  el('samples').checked=!fast;
   el('raw').textContent='仅采样点';
   el('blend').textContent='支撑面';
 }
@@ -101,9 +106,8 @@ const percent = (n,d) => d ? (100*n/d).toFixed(0)+'%' : '—';
 const strictCount = c => c.trials.filter(t=> t.outcome==='correct' && t.position_error_m<=0.1).length;
 const count = c => el('metric').value==='strict' ? strictCount(c) : c.correct;
 const palette = ['#dc7440','#f5ce83','#8ad6bf','#249aab','#4856ad'];
-const mean = v=>v.reduce((a,b)=>a+b,0)/v.length;
 function value(c){
-  if(fast)return el('metric').value==='rank'?c.rank_fraction:Math.min(1,mean(c.planar_support)/.30);
+  if(fast)return c.rank_fraction;
   if(!c.evaluated)return null;
   if(el('metric').value==='support'){
     if(c.unlocked||c.wrong)return 0;
@@ -123,10 +127,9 @@ document.querySelector('.ramp').style.background='linear-gradient(90deg,'+palett
 const colors = palette.map(hex=>hex.slice(1).match(/../g).map(s=>parseInt(s,16)));
 el('settings').textContent = (terrain ? terrain.resolution_m+' m 支撑面' : study.custom_sites ? '指定采样点' : size+' m 栅格')+' · '+study.headings+' 个朝向'+
   (adaptive ? '　加密至 '+study.refined_cell_size_m+' m · '+study.refined_headings+' 个朝向' : '')+
-  '　遮挡 '+study.mask_deg+'°';
-el('method').textContent = fast ?
-  '按水平结构约束、与已记录视角的距离和远处轮廓相似程度排序。没有运行配准，排名不代表成功率。' :
-  '地图衍生的静止模拟。每个朝向独立启动，最多 '+study.max_frames+' 帧。首次锁定误差超过 '
+  (study.mask_deg ? '　遮挡 '+study.mask_deg+'°' : '');
+if(!fast)el('method').textContent =
+  '查询与定位使用同一张地图，不代表隔天重访。每个朝向独立启动，最多 '+study.max_frames+' 帧。首次锁定误差超过 '
   + Math.round(study.position_limit_m*100)+' cm 或 '+study.rotation_limit_deg+'° 计为误锁。未锁定计入分母，观测不足单列。';
 const levels = [], regions=new Map();
 study.cells.forEach((c,i)=>c.id=i);
@@ -178,7 +181,7 @@ function projectSurface(){
     }
   }
   surface={texture,left:left*step,top:(top+1)*step,width:texture.width*step,height:texture.height*step};
-  el('mode').textContent=smooth && tiles.length ? tiles.length+' 格支撑面 · 点击查看最近采样点':'逐点原值';
+  el('mode').textContent=smooth && tiles.length ? tiles.length+' 格支撑面':'逐点原值';
 }
 function buildSurface(){
   if(study.custom_sites)return projectSurface();
@@ -256,20 +259,16 @@ function buildSurface(){
     if(!rate.has(c))paint.fillRect((Math.floor(c.x/size)-left)*step,(top-Math.floor(c.y/size))*step,step,step);
   }
   surface={texture,left:left*size,top:(top+1)*size,width:cols*size,height:rows*size};
-  el('mode').textContent=smooth?'相邻格插值 · 点击看原值':'逐格显示原值';
+  el('mode').textContent=smooth?'相邻格插值':'逐格显示原值';
 }
 function pick(cell){
   selected = cell;
-  if(!cell){
+  if(fast){
+    el('rank').textContent=cell
+      ? '采样点全图百分位 '+(100*cell.rank_fraction).toFixed(1)+'　·　'+[cell.x,cell.y,cell.z].map(v=>v.toFixed(2)).join('，')+' m'
+      : '点击地图查看综合排名';
+  }else if(!cell){
     el('detail').textContent = '点击地图查看采样详情。拖动平移，滚轮缩放。';
-  }else if(fast){
-    const rank=(100*cell.rank_fraction).toFixed(1);
-    const anchor=cell.nearest_anchor_m==null?'无邻近视角':cell.nearest_anchor_m.toFixed(2)+' m';
-    const contrast=cell.profile_contrast==null?'无远处对照':cell.profile_contrast.toFixed(3);
-    el('detail').innerHTML='<p>'+[cell.x,cell.y,cell.z].map(v=>v.toFixed(2)).join('，')+' m</p>'+
-      '<b>几何评分超过 '+rank+'% 的采样点</b><p>最近关键帧　'+anchor+'<br>轮廓区分度　'+contrast+'</p>'+
-      '<table><tr><th>朝向</th><th>平面约束</th></tr>'+cell.planar_support.map((v,i)=>
-        '<tr><td>'+Math.round(360*i/study.headings)+'°</td><td>'+v.toFixed(3)+'</td></tr>').join('')+'</table>';
   }else{
     const labels = {correct:'正确',wrong:'误锁',unlocked:'未锁',insufficient:'不足'};
     let table = '<p>位置 (m)　'+[cell.x,cell.y,cell.z].map(n=>n.toFixed(3)).join('，')+'</p>'+
@@ -317,8 +316,14 @@ function draw(){
     ctx.fillStyle=marker || paintColor(value(c));ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=Math.min(1.4,radius*.4);ctx.stroke();
   }
   if(selected){
-    const tile=spacing(selected)*scale;
-    ctx.beginPath();ctx.rect(X(selected.x)-tile/2,Y(selected.y)-tile/2,tile,tile);
+    ctx.beginPath();
+    if(fast){
+      ctx.arc(X(selected.x),Y(selected.y),7,0,Math.PI*2);
+      ctx.fillStyle=paintColor(value(selected));ctx.fill();
+    }else{
+      const tile=spacing(selected)*scale;
+      ctx.rect(X(selected.x)-tile/2,Y(selected.y)-tile/2,tile,tile);
+    }
     ctx.strokeStyle='white';ctx.lineWidth=4;ctx.stroke();
     ctx.strokeStyle='#102835';ctx.lineWidth=2;ctx.stroke();
   }
@@ -334,23 +339,17 @@ function fit(){
 function refresh(resetView=false){
   const total=f=>cells.reduce((a,c)=>a+f(c),0);
   const isSupport=el('metric').value==='support';
-  const geometry=el('metric').value==='geometry';
-  el('low').textContent=fast?(geometry?'0':'弱'):isSupport?'≤ 0.55':'0%';
-  el('high').textContent=fast?(geometry?'≥ 0.30':'强'):isSupport?'≥ 0.95':'100%';
-  if(fast){
-    const weak=total(c=>c.rank_fraction<.1?1:0);
-    el('stats').innerHTML='<div><small>采样位置</small><strong>'+cells.length+'</strong></div>'+
-      '<div><small>全图后 10%</small><strong>'+weak+'</strong></div>';
-    el('summary').textContent='暖色代表较弱的几何条件，建议优先做精确验证。';
-  }else{
+  el('low').textContent=fast?'弱':isSupport?'≤ 0.55':'0%';
+  el('high').textContent=fast?'强':isSupport?'≥ 0.95':'100%';
+  if(!fast){
     const n=total(c=>c.evaluated), wrong=total(c=>c.wrong), ok=total(count);
-  el('stats').innerHTML=[['正确锁定',percent(total(c=>c.correct),n)],['10 cm 内',percent(total(strictCount),n)],['误锁',wrong]]
-    .map(([label,v])=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>').join('');
-  el('summary').textContent=ok+' / '+n+' 次符合所选标准，'+total(c=>c.unlocked)+' 次未锁定，'+
-    (total(c=>c.trials.length)-n)+' 次观测不足。'+
-    (size<study.cell_size_m ? '其中 '+total(c=>c.refined ? 1 : 0)+' 个加密格。统计按当前显示的试次计算。' : '')+
-    (parentRisks.length ? '空心红圈标出原始栅格中曾误锁的 '+parentRisks.length+' 处。' : '');
-  if(isSupport)el('summary').textContent+=' 取各朝向最低支撑；未锁或误锁按最低色标显示。';
+    el('stats').innerHTML=[['正确锁定',percent(total(c=>c.correct),n)],['10 cm 内',percent(total(strictCount),n)],['误锁',wrong]]
+      .map(([label,v])=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>').join('');
+    el('summary').textContent=ok+' / '+n+' 次符合所选标准，'+total(c=>c.unlocked)+' 次未锁定，'+
+      (total(c=>c.trials.length)-n)+' 次观测不足。'+
+      (size<study.cell_size_m ? '其中 '+total(c=>c.refined ? 1 : 0)+' 个加密格。统计按当前显示的试次计算。' : '')+
+      (parentRisks.length ? '空心红圈标出原始栅格中曾误锁的 '+parentRisks.length+' 处。' : '');
+    if(isSupport)el('summary').textContent+=' 取各朝向最低支撑；未锁或误锁按最低色标显示。';
   }
   buildSurface();
   if(resetView)fit();
@@ -385,6 +384,7 @@ el('refine').onchange=()=>changeLayer(false);
 for(const id of ['blend','raw']){
   el(id).onclick=()=>{
     smooth=id==='blend';
+    if(terrain)el('samples').parentElement.hidden=!smooth;
     el('blend').setAttribute('aria-pressed',smooth);
     el('raw').setAttribute('aria-pressed',!smooth);
     buildSurface();draw();

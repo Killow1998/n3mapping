@@ -212,9 +212,18 @@ unknown, not a vote against a wall. The optional Atlas weights discount
 surfaces with both repeated hits and clear lines of sight through them.
 
 The [grid tool](../docs/getting_started.md#analyze-where-a-map-can-relocalize)
-runs independently of saving. The fast report ranks geometry; it does not
-select or remove any of the precise trials. See the [four-core comparison](evidence/ground_relocalization_20261212.md)
-for replay scope and known limitations.
+runs independently of saving. In `fast.json`, `rank_fraction` is the midrank
+within the requested sites, not a lock probability. The preview shows only
+that rank. For diagnosis, inspect `planar_support` by heading and
+`profile_contrast` against the most similar distinct mapped viewpoint.
+Support favors surfaces aligned across heights. The score multiplies mean
+support by contrast, using the batch median for missing comparisons or
+support alone if none exist. Regenerate reports when comparing revisions.
+
+The preview never filters precise trials. Those trials use map-derived
+queries; use scans from a separate visit to check ranking quality. See the
+[four-core comparison](evidence/ground_relocalization_20261212.md) for the
+original replay scope and limitations.
 
 ### Directional support before locking
 
